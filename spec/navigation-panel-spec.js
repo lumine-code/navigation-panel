@@ -44,6 +44,53 @@ describe("navigation-panel", () => {
     expect(panelCommands.some(({ name }) => name === command)).toBe(true);
   });
 
+  it("keeps the reading position on Unfold All unless folds were removed", async () => {
+    const grammarPackage = await lumine.packages.activatePackage("language-javascript");
+    await grammarPackage.resourceLoadPromise;
+    const editor = await lumine.workspace.open();
+    try {
+      editor.setGrammar(lumine.grammars.grammarForScopeName("source.js"));
+      const lines = Array.from({ length: 240 }, (_, row) => `// row ${row}`);
+      lines[0] = "//$// Heading";
+      editor.setText(lines.join("\n"));
+      mainModule.getNavigationTree();
+      await pollUntil(() => mainModule.editor === editor && mainModule.headers?.length === 1);
+      const element = editor.getElement();
+      element.style.height = "300px";
+      element.setUpdatedSynchronously(false);
+      editor.setCursorBufferPosition([4, 0], { autoscroll: false });
+      const component = element.getComponent();
+      component.updateSync();
+      const row = editor.screenPositionForBufferPosition([96, 0]).row;
+      const scrollTop = component.pixelPositionAfterBlocksForRow(row) + 2.5;
+      element.setScrollTop(scrollTop);
+      component.updateSync();
+      expect(element.getScrollTop()).toBe(scrollTop);
+
+      const command = "navigation-panel:unfold-all";
+      expect(lumine.commands.canDispatch(workspaceElement, command)).toBeTrue();
+      const unfoldAll = () => lumine.commands.dispatch(workspaceElement, command);
+      const revealCursor = spyOn(editor, "scrollToCursorPosition").and.callThrough();
+      await unfoldAll();
+      component.updateSync();
+      expect(element.getScrollTop()).toBe(scrollTop);
+      expect(revealCursor).not.toHaveBeenCalled();
+
+      editor.foldBufferRange([
+        [140, 0],
+        [144, 0],
+      ]);
+      expect(editor.isFoldedAtBufferRow(142)).toBeTrue();
+      await unfoldAll();
+      component.updateSync();
+      expect(editor.isFoldedAtBufferRow(142)).toBeFalse();
+      expect(revealCursor).toHaveBeenCalledTimes(1);
+      expect(element.getScrollTop()).toBeLessThan(scrollTop);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it("reports menu choice state from the live panel while leaving bulk operations as actions", () => {
     const tree = mainModule.getNavigationTree();
     const state = (command) => lumine.commands.getCommandState(command, { target: tree.element });
