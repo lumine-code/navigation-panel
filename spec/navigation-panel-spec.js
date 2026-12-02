@@ -1248,6 +1248,24 @@ describe("navigation-panel", () => {
   });
 
   describe("panel reopening", () => {
+    it("reveals the dock before requesting focus for the main window", async () => {
+      spyOn(document, "hasFocus").and.returnValue(false);
+      const mainWindow = lumine.workspace.getMainWindow();
+      let finishShow;
+      const showing = new Promise((resolve) => (finishShow = resolve));
+      spyOn(mainWindow, "show").and.returnValue(showing);
+      const focus = spyOn(mainWindow, "focus").and.resolveTo();
+
+      const toggling = mainModule.toggleFocus();
+      const tree = mainModule.navigationTree;
+      expect(lumine.workspace.paneContainerForItem(tree)?.isContentVisible()).toBe(true);
+      expect(focus).not.toHaveBeenCalled();
+
+      finishShow();
+      await toggling;
+      expect(focus).toHaveBeenCalledTimes(1);
+    });
+
     async function closeAndReopenPanel() {
       await mainModule.toggleFocus();
       const firstTree = mainModule.navigationTree;
