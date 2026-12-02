@@ -111,8 +111,10 @@ describe("adapter outline initialization", () => {
   it("positions partial outlines immediately until loading ends, then follows later movement smoothly", async () => {
     const source = attach([], { loading: true });
     await settle();
+    expect(tree.element.querySelector("[role=status]").textContent).toBe("Loading headings…");
     source.publish(headers());
     await settle();
+    expect(tree.element.querySelector(".dock-loading")).toBeNull();
     source.publish(null, {
       stateChanges: [{ path: [32], currentCount: 1, stackCount: 1 }],
     });

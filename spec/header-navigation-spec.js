@@ -40,7 +40,7 @@ describe("header navigation", () => {
     editor.setCursorBufferPosition([0, 0]);
     await editor.getBuffer().getLanguageMode().ready;
     await pollUntil(() => main.editor === editor && main.headers?.length === 2);
-    main.open();
+    main.open({ focus: true });
     tree = main.navigationTree;
     await pollUntil(
       () =>

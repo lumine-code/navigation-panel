@@ -27,13 +27,13 @@ function clampScrollTop(container, value) {
 }
 
 class NavigationTree {
-  constructor() {
+  constructor({ headers = null, initializing = false } = {}) {
     this.emitter = new Emitter();
     this.destroyed = false;
-    this.headers = null;
+    this.headers = headers;
     this.searches = null;
     this.instant = false;
-    this.initializing = false;
+    this.initializing = initializing;
     this.sourceRevision = 0;
     this.scrollAnimationID = null;
     this.scrollTargetTop = null;
@@ -329,7 +329,16 @@ class NavigationTree {
       </div>
     );
     let items = this.searches === null ? this.headers : this.searches;
-    if (!items) {
+    if (this.initializing && !items?.length) {
+      naviList = (
+        <div class="navigation-list dock-loading" attributes={{ role: "status" }}>
+          <span class="dock-loading-icon" attributes={{ "aria-hidden": "true" }}>
+            <span class="icon icon-milestone" />
+          </span>
+          <span>Loading headings…</span>
+        </div>
+      );
+    } else if (!items) {
       naviList = (
         <div class="navigation-list panel-empty-state">
           <background-tips>
@@ -465,14 +474,20 @@ class NavigationTree {
     this.cancelScrollAnimation();
   }
 
-  beginInitialization() {
+  beginInitialization(headers = this.headers) {
     this.resetSource();
     this.initializing = true;
+    if (headers !== this.headers) {
+      this.headers = headers;
+      this.filter();
+    }
+    if (!this.headers?.length) etch.update(this);
   }
 
   endInitialization() {
     this.initializing = false;
     this.instant = false;
+    if (!this.headers?.length) etch.update(this);
   }
 
   updateState(items, props = {}) {

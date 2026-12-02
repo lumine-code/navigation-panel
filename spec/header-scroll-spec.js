@@ -31,7 +31,7 @@ describe("header click at the bottom of an overflowing list", () => {
       ).join("\n"),
     );
     await editor.getBuffer().getLanguageMode().ready;
-    main.open();
+    main.open({ focus: true });
     tree = main.navigationTree;
     if (tree.textWrap) {
       lumine.commands.dispatch(tree.element, "navigation-panel:text-wrap-toggle");
