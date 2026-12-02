@@ -1249,15 +1249,15 @@ describe("navigation-panel", () => {
 
   describe("panel reopening", () => {
     async function closeAndReopenPanel() {
+      await mainModule.toggleFocus();
       const firstTree = mainModule.navigationTree;
-      mainModule.toggleFocus();
       await pollUntil(() => lumine.workspace.paneForItem(firstTree));
       await pollUntil(() => document.activeElement === firstTree.refs.navigationScroller);
       expect(firstTree.refs.searchEditor.element.contains(document.activeElement)).toBe(false);
       await lumine.workspace.paneForItem(firstTree).destroyItem(firstTree);
       expect(mainModule.navigationTree).toBeNull();
 
-      mainModule.toggleFocus();
+      await mainModule.toggleFocus();
       expect(mainModule.navigationTree).not.toBe(firstTree);
       await pollUntil(() => lumine.workspace.paneForItem(mainModule.navigationTree));
       await pollUntil(

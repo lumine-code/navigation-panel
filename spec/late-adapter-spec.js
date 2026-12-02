@@ -47,6 +47,7 @@ describe("navigation adapters arriving after the tree bootstrap", () => {
     pane.activateItem(item);
     expect(main.editor).toBe(item);
     expect(main.headers[0].text).toBe("A real section");
+    expect(main.navigationTree).toBeNull();
   });
 
   it("withdraws a late adapter even when its lease retires before the runtime wakes", async () => {
