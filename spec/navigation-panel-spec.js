@@ -393,7 +393,11 @@ describe("navigation-panel", () => {
         startPoint: { row: 6, column: 0 },
       });
 
-      expect(open).toHaveBeenCalledWith(editor, { searchAllPanes: true });
+      const [opened, options] = open.calls.mostRecent().args;
+      expect(opened).toBe(editor);
+      expect(options.pane).toBe(lumine.workspace.paneForItem(editor));
+      expect(options.searchAllPanes).toBe(true);
+      expect(options.signal.aborted).toBe(false);
       expect(editor.getCursorBufferPosition()).toEqual([6, 0]);
     });
 
