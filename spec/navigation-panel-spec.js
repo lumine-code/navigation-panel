@@ -1270,6 +1270,27 @@ describe("navigation-panel", () => {
       expect(focus).toHaveBeenCalledTimes(1);
     });
 
+    it("does not focus the main window after the requested panel is hidden", async () => {
+      spyOn(document, "hasFocus").and.returnValue(false);
+      const { promise, resolve } = Promise.withResolvers();
+      const mainWindow = lumine.workspace.getMainWindow();
+      spyOn(mainWindow, "show").and.returnValue(promise);
+      const focus = spyOn(mainWindow, "focus").and.resolveTo();
+      const showing = lumine.commands.dispatch(workspaceElement, "navigation-panel:toggle-focus");
+      try {
+        const tree = mainModule.navigationTree;
+        const dock = lumine.workspace.paneContainerForItem(tree);
+        expect(dock.isContentVisible()).toBeTrue();
+        await lumine.commands.dispatch(workspaceElement, "navigation-panel:hide");
+        expect(mainModule.navigationTree).toBe(tree);
+        expect(dock.isContentVisible()).toBeFalse();
+      } finally {
+        resolve();
+        await showing;
+      }
+      expect(focus).not.toHaveBeenCalled();
+    });
+
     async function closeAndReopenPanel() {
       await mainModule.toggleFocus();
       const firstTree = mainModule.navigationTree;
