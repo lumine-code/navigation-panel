@@ -34,7 +34,7 @@ describe("SOFiSTiK heading scans", () => {
     const scan = spyOn(editor, "scanInBufferRange").and.callThrough();
     spyOn(editor, "scan").and.throwError("A full synchronous scan blocks input");
 
-    const headers = flatten(await new ScannerSofistik(editor).getHeaders());
+    const headers = flatten(await new ScannerSofistik(editor.getBuffer()).getHeaders());
 
     expect(headers.map(({ text }) => text)).toEqual(["First", "Last"]);
     expect(headers.map(({ startPoint }) => startPoint.row)).toEqual([0, 11999]);
@@ -45,7 +45,7 @@ describe("SOFiSTiK heading scans", () => {
   it("preserves define nesting, heading order and HEAD lookahead across windows", async () => {
     const lines = Array(6148).fill("NODE 1 X 0");
     lines[0] = "!$! Root";
-    lines[2047] = "#define outer";
+    lines[2047] = "#DEFINE outer";
     lines[2048] = "!$$! Hidden outer";
     lines[2050] = "#define inner";
     lines[2051] = "!$$! Hidden inner";
@@ -58,7 +58,7 @@ describe("SOFiSTiK heading scans", () => {
     lines[6146] = "$ graphics 1 | picture 2 | layer 3 : Plot";
     lines[6147] = "!$! Last";
     editor.setText(lines.join("\n"));
-    const scanner = new ScannerSofistik(editor);
+    const scanner = new ScannerSofistik(editor.getBuffer());
 
     for (let iteration = 0; iteration < 2; iteration++) {
       const headers = flatten(await scanner.getHeaders());
@@ -74,35 +74,43 @@ describe("SOFiSTiK heading scans", () => {
     }
 
     lumine.config.set("navigation-panel.sofistik.showInBlock", true);
-    const all = flatten(await new ScannerSofistik(editor).getHeaders());
+    const all = flatten(await new ScannerSofistik(editor.getBuffer()).getHeaders());
     expect(all.map(({ text }) => text)).toContain("Hidden inner");
     expect(all.map(({ text }) => text)).toContain("Still hidden");
   });
 
-  it("retains ordinary match and replacement callbacks for chapter toggles", async () => {
-    editor.setText("!+!chapter First\n!-!chapter Last");
-    const scanner = new ScannerSofistik(editor);
-    const objects = [];
-    const parse = scanner.parse.bind(scanner);
-    spyOn(scanner, "parse").and.callFake((object) => {
-      objects.push(object);
-      return parse(object);
-    });
-
-    await scanner.getHeaders();
-    expect(objects.map(({ matchText }) => matchText)).toEqual([
-      "!+!chapter First",
-      "!-!chapter Last",
+  it("reads HEAD from one immutable snapshot and returns shareable data without UI state", async () => {
+    lumine.config.set("navigation-panel.sofistik.icons", true);
+    editor.setText("!+!chapter First\r\n  -PROG aqua\r\nHEAD Title\r\n!-!chapter Last");
+    const buffer = editor.getBuffer();
+    const snapshot = spyOn(buffer, "getTextSnapshot").and.callThrough();
+    spyOn(buffer, "lineForRow").and.throwError("A scan must only read the captured snapshot");
+    const headers = flatten(await new ScannerSofistik(buffer).getHeaders());
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(headers.map(({ text }) => text)).toEqual(["First", "aqua: Title", "Last"]);
+    expect(headers.map(({ sofistik }) => sofistik)).toEqual([
+      { kind: "chapter", sign: "+", column: 1 },
+      { kind: "program", sign: "-", column: 2 },
+      { kind: "chapter", sign: "-", column: 1 },
     ]);
-    const icon = { srcElement: {} };
-    scanner.toggleChapter(icon, objects[0]);
-    scanner.toggleChapter(icon, objects[1]);
-    expect(editor.getText()).toBe("!-!chapter First\n!+!chapter Last");
+    for (const header of headers) {
+      for (const property of [
+        "editor",
+        "display",
+        "toggleProg",
+        "iconClass",
+        "currentCount",
+        "stackCount",
+        "visibility",
+      ])
+        expect(Object.hasOwn(header, property)).toBeFalse();
+    }
+    expect(structuredClone(headers)).toEqual(headers);
   });
 
   it("stops an aborted search before parsing or queuing another window", async () => {
     editor.setText(Array(10000).fill("!$! Heading").join("\n"));
-    const scanner = new ScannerSofistik(editor);
+    const scanner = new ScannerSofistik(editor.getBuffer());
     const parse = spyOn(scanner, "parse").and.callThrough();
     const controller = new AbortController();
     const pending = scanner.getHeaders({ signal: controller.signal });
@@ -116,7 +124,7 @@ describe("SOFiSTiK heading scans", () => {
 
   it("rejects an edited snapshot even when called without an observer signal", async () => {
     editor.setText("!$! Before\n" + "body\n".repeat(20000));
-    const pending = new ScannerSofistik(editor).getHeaders();
+    const pending = new ScannerSofistik(editor.getBuffer()).getHeaders();
     editor.insertText("changed");
 
     await expectAsync(pending).toBeRejectedWith(jasmine.objectContaining({ name: "AbortError" }));

@@ -1,44 +1,62 @@
+const path = require("node:path");
+
 describe("text editor outline state publications", () => {
-  let editor, observer, publish, scan, markers, viewport, scrollTop, tracing;
+  let editor, adapter, lease, observer, publish, scan, markers, viewport, scrollTop, tracing;
 
   function headers() {
-    const heading = (text, row, lastRow, children = []) => ({
+    const heading = (text, row, lastRow, children = [], depth = 1) => ({
       text,
       startPoint: { row, column: 0 },
+      endPoint: { row, column: 5 },
+      level: depth,
+      revel: depth,
       lastRow,
       children,
-      currentCount: 0,
-      stackCount: 0,
-      visibility: 0,
     });
-    return [heading("First", 0, 5, [heading("Child", 2, 5)]), heading("Second", 6, 2001)];
+    return [heading("First", 0, 5, [heading("Child", 2, 5, [], 2)]), heading("Second", 6, 2001)];
+  }
+
+  async function observe() {
+    lease = adapter.observeHeaders(editor, publish);
+    observer = adapter.activeObserver;
+    await waitForFrames(() => observer.headers && !observer.isUpdating);
+  }
+
+  function rescan() {
+    observer.outline.invalidate();
+    observer.outline.request();
+    return waitForFrames(() => !observer.isUpdating);
   }
 
   beforeEach(async () => {
     jasmine.useRealClock();
-    const { EditorHeaderObserver } = require("../lib/editor-adapter");
+    await lumine.packages.activatePackage(path.resolve(__dirname, ".."));
+    const grammar = await lumine.packages.activatePackage("language-javascript");
+    await grammar.resourceLoadPromise;
+    const { EditorAdapter } = require("../lib/editor-adapter");
+    const { EditorMarkers } = require("../lib/editor-markers");
+    const { ScannerJavascript } = require("../lib/scanner-javascript");
     editor = lumine.workspace.buildTextEditor();
+    editor.setGrammar(lumine.grammars.grammarForScopeName("source.js"));
     const stoppedChanging = new Promise((resolve) => {
       const observation = editor.onDidStopChanging(() => {
         observation.dispose();
         resolve();
       });
     });
-    editor.setText(Array.from({ length: 2002 }, (_, row) => `line ${row}`).join("\n"));
+    editor.setText(Array(2002).fill("// body").join("\n"));
     editor.setCursorBufferPosition([0, 0], { autoscroll: false });
     await stoppedChanging;
     viewport = spyOn(editor, "getVisibleRowRange").and.returnValue([0, 3]);
     scrollTop = spyOn(lumine.views.getView(editor), "getScrollTop").and.returnValue(0);
     tracing = true;
     publish = jasmine.createSpy("publish editor outline");
-    markers = { markLines: true, refresh: jasmine.createSpy("refresh"), clear() {} };
-    observer = new EditorHeaderObserver(editor, publish, {
-      traceVisible: () => tracing,
-      markers,
-    });
-    scan = jasmine.createSpy("scan").and.callFake(headers);
-    observer.scanner = { getHeaders: scan };
-    await observer.update({ instant: true });
+    markers = new EditorMarkers();
+    markers.markLines = true;
+    spyOn(markers, "refresh").and.callThrough();
+    scan = spyOn(ScannerJavascript.prototype, "getHeaders").and.callFake(headers);
+    adapter = new EditorAdapter({ traceVisible: () => tracing, markers });
+    await observe();
     publish.calls.reset();
     scan.calls.reset();
     markers.refresh.calls.reset();
@@ -47,7 +65,8 @@ describe("text editor outline state publications", () => {
   });
 
   afterEach(() => {
-    observer.destroy();
+    lease.dispose();
+    adapter.destroy();
     editor.destroy();
   });
 
@@ -180,7 +199,8 @@ describe("text editor outline state publications", () => {
 
   it("does not read viewport geometry or scroll positions during a hidden full scan", async () => {
     tracing = false;
-    await observer.update({ instant: true });
+    await rescan();
+    expect(scan).toHaveBeenCalledTimes(1);
     expect(viewport).not.toHaveBeenCalled();
     expect(scrollTop).not.toHaveBeenCalled();
     expect(publish.calls.mostRecent().args[0]).toBe(observer.headers);
@@ -188,9 +208,6 @@ describe("text editor outline state publications", () => {
   });
 
   it("publishes deliberate navigation as state, including an unchanged destination", async () => {
-    const { EditorAdapter } = require("../lib/editor-adapter");
-    const adapter = new EditorAdapter();
-    adapter.activeObserver = observer;
     tracing = false;
     spyOn(editor, "scrollToZone");
     await adapter.navigateTo(editor, observer.headers[1], { focus: false });
@@ -217,7 +234,7 @@ describe("text editor outline state publications", () => {
   });
 
   it("retains final counts after an earlier listener moves a cursor reentrantly", async () => {
-    observer.destroy();
+    lease.dispose();
     const cursor = editor.getLastCursor();
     let moved = false;
     const reentrant = cursor.onDidChangePosition(() => {
@@ -225,13 +242,7 @@ describe("text editor outline state publications", () => {
       moved = true;
       cursor.setBufferPosition([6, 0]);
     });
-    const { EditorHeaderObserver } = require("../lib/editor-adapter");
-    observer = new EditorHeaderObserver(editor, publish, {
-      traceVisible: () => tracing,
-      markers,
-    });
-    observer.scanner = { getHeaders: scan };
-    await observer.update({ instant: true });
+    await observe();
     publish.calls.reset();
     try {
       cursor.setBufferPosition([2, 0]);
@@ -256,7 +267,7 @@ describe("text editor outline state publications", () => {
       editor.setCursorBufferPosition([6, 0], { autoscroll: false });
       throw new Error("Marker refresh failed");
     });
-    await observer.update({ instant: true });
+    await rescan();
     expect(observer.headers).toBe(previous);
     expect(observer.headerPaths).toBe(paths);
     expect(publish).toHaveBeenCalledTimes(1);
@@ -274,19 +285,17 @@ describe("text editor outline state publications", () => {
     const previous = observer.headers;
     const paths = observer.headerPaths;
     let finish;
-    spyOn(observer, "refreshMarkers").and.callFake(
-      () => new Promise((resolve) => (finish = resolve)),
-    );
-    const pending = observer.update({ instant: true });
-    await conditionPromise(() => finish);
+    scan.and.callFake(() => new Promise((resolve) => (finish = resolve)));
+    const pending = rescan();
+    await waitForFrames(() => finish);
     editor.setCursorBufferPosition([6, 0], { autoscroll: false });
     await Promise.resolve();
     expect(observer.headers).toBe(previous);
     expect(observer.headerPaths).toBe(paths);
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publish.calls.mostRecent().args[0]).toBeNull();
-    observer.scanAbort.abort();
-    finish();
+    observer.outline.invalidate();
+    finish(headers());
     await pending;
     expect(observer.headers).toBe(previous);
     expect(observer.headerPaths).toBe(paths);
@@ -302,7 +311,7 @@ describe("text editor outline state publications", () => {
   it("cancels queued cursor and viewport publications on teardown", async () => {
     editor.setCursorBufferPosition([6, 0], { autoscroll: false });
     observer.editorView.emitter.emit("did-change-scroll-geometry");
-    observer.destroy();
+    lease.dispose();
     await Promise.resolve();
     observer.handleVisibleChange();
     expect(publish).not.toHaveBeenCalled();

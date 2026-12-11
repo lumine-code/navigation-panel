@@ -1,16 +1,15 @@
 const path = require("path");
-const { CompositeDisposable, Emitter } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 
 // Activate by path: resolving by name would need this checkout linked into
 // ~/.lumine/packages-dev first.
 const packageRoot = path.join(__dirname, "..");
 
 describe("navigation-panel marker layer", () => {
-  let workspaceElement, editor, mainModule, markerLayer, attached;
+  let editor, mainModule, markerLayer, attached, observeMarkers;
 
   beforeEach(async () => {
-    workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
     editor = await lumine.workspace.open();
     editor.setText(Array(30).fill("lorem ipsum").join("\n"));
     // The harness keeps one config for the whole window, so a depth another
@@ -20,10 +19,9 @@ describe("navigation-panel marker layer", () => {
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
     markerLayer = mainModule.markerLayer;
-    // Disconnect the real navigation.headers service wired by activate(), so
-    // the fakes below stand in its place.
-    mainModule.markerLayerConnection.dispose();
-    mainModule.markerLayerConnection = null;
+    observeMarkers = spyOn(markerLayer.outlines, "observeMarkers").and.callFake(
+      () => new Disposable(),
+    );
     attached = [];
   });
 
@@ -33,18 +31,6 @@ describe("navigation-panel marker layer", () => {
     }
     await lumine.packages.deactivatePackage("navigation-panel");
   });
-
-  function createNaviService(targetEditor, headers) {
-    const emitter = new Emitter();
-    return {
-      emitter,
-      getEditor: () => targetEditor,
-      getFlattenHeaders: () => headers,
-      onDidUpdateHeaders: (callback) => {
-        return emitter.on("did-update-headers", ({ editor, headers }) => callback(editor, headers));
-      },
-    };
-  }
 
   function createLayer(layerEditor, provider = mainModule.provideMarkerLayer()) {
     const layer = {
@@ -135,140 +121,140 @@ describe("navigation-panel marker layer", () => {
     });
   });
 
-  describe("the navigation.headers connection", () => {
-    it("returns headers only for the buffer tracked by the navigation panel", () => {
-      const headers = [{ revel: 1, startPoint: { row: 0, column: 0 } }];
-      const service = createNaviService(editor, headers);
-      const disposable = markerLayer.connect(service);
+  describe("buffer outline subscriptions", () => {
+    const headers = [{ revel: 2, startPoint: { row: 4, column: 0 } }];
 
-      expect(markerLayer.getHeaders(editor)).toEqual(headers);
-
-      const otherEditor = lumine.workspace.buildTextEditor();
-      expect(markerLayer.getHeaders(otherEditor)).toEqual([]);
-
-      disposable.dispose();
-      otherEditor.destroy();
-    });
-
-    it("returns no headers when no service is connected", () => {
-      expect(markerLayer.getHeaders(editor)).toEqual([]);
-    });
-
-    it("seeds existing navigation layers on connection", () => {
-      const headers = [{ revel: 2, startPoint: { row: 4, column: 0 } }];
+    it("seeds an attached layer immediately from the last scan", () => {
+      observeMarkers.and.callFake((_editor, publish) => {
+        publish(headers);
+        return new Disposable();
+      });
       const layer = createLayer(editor);
-      const service = createNaviService(editor, headers);
-      const disposable = markerLayer.connect(service);
 
-      expect(layer.cache.get("data")).toEqual(headers);
+      expect(observeMarkers).toHaveBeenCalledTimes(1);
+      expect(observeMarkers.calls.first().args[0]).toBe(editor);
+      expect(typeof observeMarkers.calls.first().args[1]).toBe("function");
+      expect(layer.cache.get("data")).toBe(headers);
       expect(layer.update).toHaveBeenCalledTimes(1);
-
-      disposable.dispose();
-    });
-
-    it("pushes fresh headers into the navigation layer on header updates", () => {
-      const headers = [{ revel: 2, startPoint: { row: 4, column: 0 } }];
-      const service = createNaviService(editor, headers);
-      const disposable = markerLayer.connect(service);
-
-      const layer = createLayer(editor);
-
-      service.emitter.emit("did-update-headers", { editor, headers });
-
-      expect(layer.cache.get("data")).toEqual(headers);
-      expect(layer.update).toHaveBeenCalled();
-
-      disposable.dispose();
-    });
-
-    it("detaches the service on disposal", () => {
-      const layer = createLayer(editor);
-      const service = createNaviService(editor, [{ revel: 1, startPoint: { row: 4, column: 0 } }]);
-      const disposable = markerLayer.connect(service);
-      expect(markerLayer.naviService).toBe(service);
-      layer.update.calls.reset();
-
-      disposable.dispose();
-      expect(markerLayer.naviService).toBe(null);
-      expect(markerLayer.getHeaders(editor)).toEqual([]);
-      expect(layer.cache.get("data")).toEqual([]);
-      expect(layer.update).toHaveBeenCalledTimes(1);
-    });
-
-    it("ignores updates and disposal from a replaced service connection", () => {
-      const layer = createLayer(editor);
-      const firstService = createNaviService(editor, [
-        { revel: 1, startPoint: { row: 2, column: 0 } },
+      expect(layer.props.getItems(layer)).toEqual([
+        { row: 4, cls: "navigation-marker navigation-marker-2" },
       ]);
-      const nextHeaders = [{ revel: 2, startPoint: { row: 6, column: 0 } }];
-      const nextService = createNaviService(editor, nextHeaders);
-      const firstConnection = markerLayer.connect(firstService);
-      const nextConnection = markerLayer.connect(nextService);
-      layer.update.calls.reset();
-
-      firstService.emitter.emit("did-update-headers", { editor });
-      firstConnection.dispose();
-
-      expect(markerLayer.naviService).toBe(nextService);
-      expect(layer.cache.get("data")).toEqual(nextHeaders);
-      expect(layer.update).not.toHaveBeenCalled();
-
-      nextConnection.dispose();
-      expect(layer.cache.get("data")).toEqual([]);
-      expect(layer.update).toHaveBeenCalledTimes(1);
     });
 
-    it("keeps a newer connection when the same service object reconnects", () => {
-      const headers = [{ revel: 1, startPoint: { row: 3, column: 0 } }];
+    it("updates and clears the requested editor independently of the active editor", () => {
+      const current = createLayer(editor);
+      const publishCurrent = observeMarkers.calls.mostRecent().args[1];
+      publishCurrent(headers);
+      current.update.calls.reset();
+      const other = lumine.workspace.buildTextEditor();
+      try {
+        const background = createLayer(other);
+        const publishBackground = observeMarkers.calls.mostRecent().args[1];
+        const changed = [{ revel: 1, startPoint: { row: 0, column: 0 } }];
+        expect(lumine.workspace.getActiveTextEditor()).toBe(editor);
+        publishBackground(changed);
+        expect(background.cache.get("data")).toBe(changed);
+        expect(background.update).toHaveBeenCalledTimes(1);
+        publishBackground([]);
+        expect(background.props.getItems(background)).toEqual([]);
+        expect(background.update).toHaveBeenCalledTimes(2);
+        expect(current.cache.get("data")).toBe(headers);
+        expect(current.update).not.toHaveBeenCalled();
+      } finally {
+        other.destroy();
+      }
+    });
+
+    it("maps shared buffer positions separately in each split", () => {
+      const sibling = editor.copy();
+      try {
+        spyOn(sibling, "screenPositionForBufferPosition").and.returnValue({ row: 2 });
+        observeMarkers.and.callFake((_editor, publish) => {
+          publish(headers);
+          return new Disposable();
+        });
+        const first = createLayer(editor);
+        const second = createLayer(sibling);
+
+        expect(first.props.getItems(first)[0].row).toBe(4);
+        expect(second.props.getItems(second)[0].row).toBe(2);
+        expect(sibling.screenPositionForBufferPosition).toHaveBeenCalledOnceWith(
+          headers[0].startPoint,
+        );
+      } finally {
+        sibling.destroy();
+      }
+    });
+
+    it("ignores callbacks and late disposal from a replaced layer", () => {
+      const releaseFirst = jasmine.createSpy("releaseFirst");
+      const releaseSecond = jasmine.createSpy("releaseSecond");
+      observeMarkers.and.returnValues(new Disposable(releaseFirst), new Disposable(releaseSecond));
+      const first = createLayer(editor);
+      const stale = observeMarkers.calls.mostRecent().args[1];
+      const second = createLayer(editor);
+      const publish = observeMarkers.calls.mostRecent().args[1];
+
+      expect(releaseFirst).toHaveBeenCalledTimes(1);
+      first.disposables.dispose();
+      stale(headers);
+      expect(first.cache.has("data")).toBeFalse();
+      expect(first.update).not.toHaveBeenCalled();
+      expect(releaseSecond).not.toHaveBeenCalled();
+      publish(headers);
+      expect(second.cache.get("data")).toBe(headers);
+      expect(second.update).toHaveBeenCalledTimes(1);
+      lumine.config.set("navigation-panel.marker.maxDepth", 4);
+      expect(second.update).toHaveBeenCalledTimes(2);
+
+      second.disposables.dispose();
+      expect(releaseSecond).toHaveBeenCalledTimes(1);
+      expect(markerLayer.layers.has(editor)).toBeFalse();
+      publish([]);
+      expect(second.update).toHaveBeenCalledTimes(2);
+    });
+
+    it("retires the subscription if the layer detaches during initial delivery", () => {
+      const release = jasmine.createSpy("release");
+      observeMarkers.and.callFake((_editor, publish) => {
+        publish(headers);
+        markerLayer.layers.get(editor).layer.disposables.dispose();
+        return new Disposable(release);
+      });
       const layer = createLayer(editor);
-      const service = createNaviService(editor, headers);
-      const firstConnection = markerLayer.connect(service);
-      const nextConnection = markerLayer.connect(service);
-      layer.update.calls.reset();
-
-      firstConnection.dispose();
-
-      expect(markerLayer.naviService).toBe(service);
-      expect(layer.cache.get("data")).toEqual(headers);
-      expect(layer.update).not.toHaveBeenCalled();
-
-      nextConnection.dispose();
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(markerLayer.layers.has(editor)).toBeFalse();
+      expect(layer.cache.has("data")).toBeFalse();
     });
 
-    it("retains cached headers for inactive editors during normal document switches", () => {
-      const headers = [{ revel: 1, startPoint: { row: 3, column: 0 } }];
-      const otherHeaders = [{ revel: 2, startPoint: { row: 1, column: 0 } }];
-      const otherEditor = lumine.workspace.buildTextEditor();
-      otherEditor.setText("first\nsecond");
+    it("releases all layers without painting during or after deactivation", async () => {
+      const sibling = editor.copy();
+      const release = jasmine.createSpy("release");
+      let publishSibling;
+      observeMarkers.and.returnValues(
+        new Disposable(() => publishSibling(headers)),
+        new Disposable(release),
+      );
       const layer = createLayer(editor);
-      const otherLayer = createLayer(otherEditor);
-      const service = createNaviService(editor, headers);
-      const disposable = markerLayer.connect(service);
+      const publish = observeMarkers.calls.mostRecent().args[1];
+      publish(headers);
       layer.update.calls.reset();
-      otherLayer.update.calls.reset();
-      service.getEditor = () => otherEditor;
-      service.getFlattenHeaders = () => otherHeaders;
-
-      service.emitter.emit("did-update-headers", { editor: otherEditor });
-
-      expect(layer.cache.get("data")).toEqual(headers);
-      expect(layer.update).not.toHaveBeenCalled();
-      expect(otherLayer.cache.get("data")).toEqual(otherHeaders);
-      expect(otherLayer.update).toHaveBeenCalledTimes(1);
-
-      disposable.dispose();
-      otherEditor.destroy();
-    });
-  });
-
-  describe("layer tracking", () => {
-    it("forgets the editor once its layer detaches", () => {
-      const provider = mainModule.provideMarkerLayer();
-      const layer = createLayer(editor, provider);
-      expect(markerLayer.layers.get(editor)).toBe(layer);
-
-      layer.disposables.dispose();
-      expect(markerLayer.layers.has(editor)).toBe(false);
+      const second = createLayer(sibling);
+      publishSibling = observeMarkers.calls.mostRecent().args[1];
+      try {
+        await lumine.packages.deactivatePackage("navigation-panel");
+        expect(release).toHaveBeenCalledTimes(1);
+        expect(markerLayer.layers.size).toBe(0);
+        expect(layer.cache.has("data")).toBeFalse();
+        publish(headers);
+        lumine.config.set("navigation-panel.marker.maxDepth", 2);
+        second.disposables.dispose();
+        expect(layer.update).not.toHaveBeenCalled();
+        expect(second.update).not.toHaveBeenCalled();
+        expect(release).toHaveBeenCalledTimes(1);
+      } finally {
+        sibling.destroy();
+      }
     });
   });
 });

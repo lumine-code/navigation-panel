@@ -15,11 +15,10 @@ describe("cached text editor outline snapshots", () => {
 
   function headings(owner) {
     const heading = (row, lastRow) => ({
-      text: owner.lineTextForBufferRow(row),
+      text: owner.lineForRow(row),
       startPoint: { row, column: 0 },
       endPoint: { row, column: 5 },
       lastRow,
-      editor: owner,
       level: 1,
       revel: 1,
       children: [],
@@ -65,7 +64,7 @@ describe("cached text editor outline snapshots", () => {
     tracing = true;
     publish = jasmine.createSpy("cached outline publication");
     scan = spyOn(ScannerJavascript.prototype, "getHeaders").and.callFake(function () {
-      return headings(this.editor);
+      return headings(this.buffer);
     });
     markers = new EditorMarkers();
     markers.markLines = true;
@@ -75,7 +74,7 @@ describe("cached text editor outline snapshots", () => {
 
   afterEach(() => {
     for (const lease of leases) lease.dispose();
-    adapter.clearCache();
+    adapter.destroy();
     for (const extra of extras) extra.destroy();
     editor.destroy();
   });
@@ -143,7 +142,7 @@ describe("cached text editor outline snapshots", () => {
     await observe();
     expect(scan).not.toHaveBeenCalled();
     expect(markers.refresh).toHaveBeenCalledTimes(1);
-    expect(editor.getBuffer().navigationMarkerLayers[1].getMarkerCount()).toBe(2);
+    expect(markers.getLayer(editor, 1)?.getMarkerCount() ?? 0).toBe(2);
   });
 
   it("honors the current runtime marker toggle on a cache hit", async () => {
@@ -155,7 +154,7 @@ describe("cached text editor outline snapshots", () => {
     await observe();
     expect(scan).not.toHaveBeenCalled();
     expect(markers.refresh).not.toHaveBeenCalled();
-    expect(editor.getBuffer().navigationMarkerLayers[1].getMarkerCount()).toBe(0);
+    expect(markers.getLayer(editor, 1)?.getMarkerCount() ?? 0).toBe(0);
   });
 
   it("invalidates an inactive editor snapshot after a real buffer edit", async () => {
@@ -204,14 +203,32 @@ describe("cached text editor outline snapshots", () => {
     await observe();
     lumine.config.set("navigation-panel.scanners.javascript", false);
     expect(publish.calls.mostRecent().args[0]).toBeNull();
-    expect(adapter.snapshotCache.entries.get(editor)).toBeUndefined();
+    expect(adapter.outlines.forEditor(editor).cache).toBeFalsy();
     expect(publish.calls.mostRecent().args[1].editorSnapshot.reusable).toBe(false);
     scan.calls.reset();
     lumine.config.set("navigation-panel.scanners.javascript", true);
     await conditionPromise(() => scan.calls.count() === 1 && !adapter.activeObserver.isUpdating);
   });
 
-  it("keeps shared-buffer editors in separate cache entries and preserves bound SOFiSTiK actions", async () => {
+  it("cancels the queued replacement when scanner settings return to the cached values", async () => {
+    const { observer } = await observe();
+    const previous = observer.headers;
+    const key = "navigation-panel.editor.maxHeadingDepth";
+    const depth = lumine.config.get(key);
+    publish.calls.reset();
+    scan.calls.reset();
+    markers.refresh.calls.reset();
+    lumine.config.set(key, depth === 1 ? 2 : 1);
+    expect(observer.isUpdating).toBeTrue();
+    lumine.config.set(key, depth);
+    await waitForFrames(() => true);
+    expect(observer.headers).toBe(previous);
+    expect(publish).not.toHaveBeenCalled();
+    expect(scan).not.toHaveBeenCalled();
+    expect(markers.refresh).not.toHaveBeenCalled();
+  });
+
+  it("shares SOFiSTiK data across splits and binds new actions to the current editor", async () => {
     grammar = { scopeName: "source.sofistik" };
     await setTextAndWait(editor, "+prog aqua\nEND\n");
     const { ScannerSofistik } = require("../lib/scanner-sofistik");
@@ -224,10 +241,17 @@ describe("cached text editor outline snapshots", () => {
     spyOn(sibling, "getGrammar").and.callFake(() => grammar);
     spyOn(sibling, "getVisibleRowRange").and.returnValue([0, 1]);
     ({ lease } = await observe(sibling));
+    const icons = "navigation-panel.sofistik.icons";
+    const initial = lumine.config.get(icons);
+    lumine.config.set(icons, false);
+    expect(publish.calls.mostRecent().args[0][0].display).toBeUndefined();
+    lumine.config.set(icons, true);
+    expect(publish.calls.mostRecent().args[0][0].display).toBeDefined();
+    lumine.config.set(icons, initial);
     lease.dispose();
-    expect(sofistikScan).toHaveBeenCalledTimes(2);
+    expect(sofistikScan).toHaveBeenCalledTimes(1);
     await observe();
-    expect(sofistikScan).toHaveBeenCalledTimes(2);
+    expect(sofistikScan).toHaveBeenCalledTimes(1);
     const firstEdit = spyOn(editor, "setTextInBufferRange").and.callThrough();
     const secondEdit = spyOn(sibling, "setTextInBufferRange").and.callThrough();
     publish.calls.mostRecent().args[0][0].toggleProg();
@@ -243,12 +267,12 @@ describe("cached text editor outline snapshots", () => {
     leases.push(lease);
     await conditionPromise(() => finish);
     lease.dispose();
-    finish(headings(editor));
+    finish(headings(editor.getBuffer()));
     await flushMicrotasks();
     expect(publish).not.toHaveBeenCalled();
-    expect(adapter.snapshotCache.entries.get(editor)).toBeUndefined();
+    expect(adapter.outlines.forEditor(editor).cache).toBeFalsy();
     scan.and.callFake(function () {
-      return headings(this.editor);
+      return headings(this.buffer);
     });
     await observe();
     expect(scan).toHaveBeenCalledTimes(2);
@@ -257,27 +281,27 @@ describe("cached text editor outline snapshots", () => {
   it("does not cache a failed scan", async () => {
     scan.and.throwError("Failed scan");
     const { lease } = await observe();
-    expect(adapter.snapshotCache.entries.get(editor)).toBeUndefined();
+    expect(adapter.outlines.forEditor(editor).cache).toBeFalsy();
     expect(publish).not.toHaveBeenCalled();
     lease.dispose();
     scan.and.callFake(function () {
-      return headings(this.editor);
+      return headings(this.buffer);
     });
     await observe();
     expect(scan).toHaveBeenCalledTimes(2);
   });
 
-  it("clears cache generations without allowing an older pending scan to repopulate them", async () => {
+  it("prevents a pending scan from repopulating an invalidated cache", async () => {
     let finish;
     scan.and.callFake(() => new Promise((resolve) => (finish = resolve)));
     const lease = adapter.observeHeaders(editor, publish);
     leases.push(lease);
     await conditionPromise(() => finish);
-    adapter.clearCache();
-    finish(headings(editor));
-    await conditionPromise(() => !adapter.activeObserver.isUpdating);
-    expect(publish).toHaveBeenCalledTimes(1);
-    expect(adapter.snapshotCache.entries.get(editor)).toBeUndefined();
+    adapter.activeObserver.outline.invalidate();
+    finish(headings(editor.getBuffer()));
+    await flushMicrotasks();
+    expect(publish).not.toHaveBeenCalled();
+    expect(adapter.outlines.forEditor(editor).cache).toBeFalsy();
   });
 
   it("does not overwrite a newer active observer after a reentrant synchronous cache hit", async () => {

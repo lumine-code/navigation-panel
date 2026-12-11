@@ -3,50 +3,67 @@ const path = require("node:path");
 const packageRoot = path.join(__dirname, "..");
 
 describe("Asynchronous navigation headings", () => {
-  let editor, observer, publish, markers;
+  let editor, adapter, lease, observer, publish, markers, scanner, grammar;
 
   beforeEach(async () => {
     await lumine.packages.activatePackage(packageRoot);
-    const { EditorHeaderObserver } = require("../lib/editor-adapter");
+    const javascript = await lumine.packages.activatePackage("language-javascript");
+    await javascript.resourceLoadPromise;
+    grammar = lumine.grammars.grammarForScopeName("source.js");
+    const { EditorAdapter } = require("../lib/editor-adapter");
+    const { EditorMarkers } = require("../lib/editor-markers");
+    const { ScannerJavascript } = require("../lib/scanner-javascript");
     editor = lumine.workspace.buildTextEditor();
-    editor.setText("old source");
+    editor.setGrammar(grammar);
+    editor.setText("//$// First\nbody\n//$// Second");
+    await editor.getBuffer().getLanguageMode().ready;
     publish = jasmine.createSpy("publish");
-    markers = { markLines: true, refresh: jasmine.createSpy("refresh"), clear: () => {} };
-    observer = new EditorHeaderObserver(editor, publish, {
-      traceVisible: () => false,
-      markers,
-    });
-    await conditionPromise(() => !observer.isUpdating);
+    markers = new EditorMarkers();
+    markers.markLines = true;
+    spyOn(markers, "refresh").and.callThrough();
+    scanner = spyOn(ScannerJavascript.prototype, "getHeaders").and.callThrough();
+    adapter = new EditorAdapter({ markers });
+    lease = adapter.observeHeaders(editor, publish);
+    observer = adapter.activeObserver;
+    await waitForFrames(() => observer.headers?.length === 2 && !observer.isUpdating);
+    markers.refresh.calls.reset();
+    scanner.calls.reset();
     publish.calls.reset();
   });
 
   afterEach(() => {
-    observer.destroy();
+    lease.dispose();
+    adapter.destroy();
     editor.destroy();
   });
 
+  function rescan() {
+    observer.outline.invalidate();
+    observer.outline.request();
+  }
+
   async function startDelayedScan() {
     let finish, signal;
-    observer.scanner = {
-      getHeaders(options) {
-        signal = options.signal;
-        return new Promise((resolve) => (finish = resolve));
-      },
-    };
-    const pending = observer.update({ instant: true });
-    await conditionPromise(() => finish);
+    scanner.and.callFake((options) => {
+      signal = options.signal;
+      return new Promise((resolve) => (finish = resolve));
+    });
+    rescan();
+    await waitForFrames(() => finish);
+    scanner.and.callThrough();
     return {
       signal,
-      finish: async () => {
-        finish([{ text: "Stale", children: [], startPoint: { row: 0, column: 0 } }]);
-        await pending;
+      finish: async (
+        result = [{ text: "Stale", children: [], startPoint: { row: 0, column: 0 } }],
+      ) => {
+        finish(result);
+        await flushMicrotasks();
       },
     };
   }
 
   it("cancels on the first edit and keeps the previous headers until the next idle scan", async () => {
-    const previous = [{ text: "Previous" }];
-    observer.headers = previous;
+    const previous = observer.headers;
     const scan = await startDelayedScan();
 
     editor.insertText("x");
@@ -60,7 +77,7 @@ describe("Asynchronous navigation headings", () => {
 
   it("never publishes or paints a scan completed after teardown", async () => {
     const scan = await startDelayedScan();
-    observer.destroy();
+    lease.dispose();
     expect(scan.signal.aborted).toBe(true);
     await scan.finish();
 
@@ -71,96 +88,111 @@ describe("Asynchronous navigation headings", () => {
   it("runs a replacement after discarding the superseded scan", async () => {
     const scan = await startDelayedScan();
     const latest = [];
-    observer.scanner = { getHeaders: () => latest };
-    observer.update({ instant: true });
+    scanner.and.returnValue(latest);
+    rescan();
     expect(scan.signal.aborted).toBe(true);
     await scan.finish();
-    await conditionPromise(() => !observer.isUpdating);
+    await waitForFrames(() => !observer.isUpdating);
 
-    expect(observer.headers).toBe(latest);
-    expect(markers.refresh.calls.count()).toBe(1);
-    expect(markers.refresh).toHaveBeenCalledWith(editor, latest);
+    expect(observer.headers).toEqual(latest);
+    expect(observer.headers).not.toBe(latest);
+    expect(markers.refresh).toHaveBeenCalledOnceWith(editor, latest);
     expect(publish.calls.count()).toBe(1);
-    expect(publish.calls.mostRecent().args[0]).toBe(latest);
+    expect(publish.calls.mostRecent().args[0]).toBe(observer.headers);
     expect(publish.calls.mostRecent().args[1]).toEqual(
       jasmine.objectContaining({ instant: true, scrollBoundary: null }),
     );
   });
 
   it("publishes the complete scan before cursor state triggered by marker refresh", async () => {
-    editor.setText("first\nbody\nsecond");
-    const headers = [
-      {
-        text: "First",
-        children: [],
-        startPoint: { row: 0, column: 0 },
-        currentCount: 0,
-        stackCount: 0,
-      },
-      {
-        text: "Second",
-        children: [],
-        startPoint: { row: 2, column: 0 },
-        currentCount: 0,
-        stackCount: 0,
-      },
-    ];
-    observer.scanner = { getHeaders: () => headers };
     markers.refresh.and.callFake(() => {
       editor.setCursorBufferPosition([2, 0], { autoscroll: false });
     });
-    await observer.update({ instant: true });
+    rescan();
+    await waitForFrames(() => !observer.isUpdating);
     await flushMicrotasks();
 
     expect(publish).toHaveBeenCalledTimes(1);
-    expect(publish.calls.first().args[0]).toBe(headers);
+    const raw = markers.refresh.calls.first().args[1];
+    const headers = publish.calls.first().args[0];
+    expect(headers).toBe(observer.headers);
+    expect(headers).not.toBe(raw);
     expect(publish.calls.first().args[1].stateChanges).toBeUndefined();
     expect(headers[0].currentCount).toBe(0);
     expect(headers[1].currentCount).toBe(1);
+    for (const header of raw) {
+      expect(header.editor).toBeUndefined();
+      expect(header.currentCount).toBeUndefined();
+      expect(header.stackCount).toBeUndefined();
+      expect(header.visibility).toBeUndefined();
+    }
   });
 
   it("resumes after None without waiting for an obsolete scanner to settle", async () => {
-    await lumine.packages.activatePackage("language-javascript");
-    const grammar = lumine.grammars.grammarForScopeName("source.js");
-    lumine.grammars.assignGrammar(editor, grammar);
-    await conditionPromise(() => !observer.isUpdating);
-    markers.refresh.calls.reset();
-    publish.calls.reset();
     const scan = await startDelayedScan();
 
     lumine.grammars.assignGrammar(editor, lumine.grammars.nullGrammar);
     expect(observer.headers).toBeNull();
     expect(scan.signal.aborted).toBe(true);
     lumine.grammars.assignGrammar(editor, grammar);
-    await conditionPromise(() => observer.headers?.length === 0 && !observer.isUpdating);
+    await waitForFrames(() => observer.headers?.length === 2 && !observer.isUpdating);
     const latest = observer.headers;
-    expect(markers.refresh).toHaveBeenCalledWith(editor, latest);
+    expect(markers.refresh).toHaveBeenCalledTimes(1);
+    expect(markers.refresh.calls.first().args[1].map((h) => h.text)).toEqual(["First", "Second"]);
 
     await scan.finish();
     expect(observer.headers).toBe(latest);
+    expect(markers.refresh).toHaveBeenCalledTimes(1);
     expect(publish.calls.mostRecent().args[0]).toBe(latest);
   });
 
-  it("cancels standalone marker scans when their markers are cleared", async () => {
-    const { EditorMarkers } = require("../lib/editor-markers");
-    const { ScannerSofistik } = require("../lib/scanner-sofistik");
-    const standalone = new EditorMarkers();
-    standalone.markLines = true;
-    spyOn(editor, "getGrammar").and.returnValue({ scopeName: "source.sofistik" });
-    let finish, signal;
-    spyOn(ScannerSofistik.prototype, "getHeaders").and.callFake((options) => {
-      signal = options.signal;
-      return new Promise((resolve) => (finish = resolve));
-    });
-    const refresh = spyOn(standalone, "refreshHeaders");
+  it("cancels a shared scan only after its last visible consumer leaves", async () => {
+    markers.markLines = false;
+    adapter.outlines.setVisible(editor, true);
+    const update = jasmine.createSpy("overview markers");
+    const overview = adapter.outlines.observeMarkers(editor, update);
+    update.calls.reset();
+    const scan = await startDelayedScan();
+    lease.dispose();
+    expect(scan.signal.aborted).toBeFalse();
+    expect(scanner).toHaveBeenCalledTimes(1);
+    overview.dispose();
+    expect(scan.signal.aborted).toBeTrue();
+    await scan.finish();
+    expect(update).not.toHaveBeenCalled();
+    expect(markers.refresh).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
 
-    const pending = standalone.forEditor(editor);
-    standalone.clear(editor);
-    expect(signal.aborted).toBe(true);
-    finish([]);
-    await pending;
-
-    expect(refresh).not.toHaveBeenCalled();
-    expect(standalone.pendingScans.size).toBe(0);
+  it("finishes a scan for a visible split after its original editor closes", async () => {
+    const sibling = editor.copy();
+    try {
+      adapter.outlines.setVisible(sibling, true);
+      const update = jasmine.createSpy("overview markers");
+      const overview = adapter.outlines.observeMarkers(sibling, update);
+      update.calls.reset();
+      const scan = await startDelayedScan();
+      lease.dispose();
+      editor.destroy();
+      expect(scan.signal.aborted).toBeFalse();
+      const result = [
+        {
+          text: "Second",
+          startPoint: { row: 2, column: 0 },
+          endPoint: { row: 2, column: 12 },
+          level: 1,
+          revel: 1,
+          children: [],
+        },
+      ];
+      await scan.finish(result);
+      expect(scanner).toHaveBeenCalledTimes(1);
+      expect(markers.refresh).toHaveBeenCalledOnceWith(sibling, result);
+      expect(update).toHaveBeenCalledOnceWith([{ startPoint: result[0].startPoint, revel: 1 }]);
+      expect(publish).not.toHaveBeenCalled();
+      overview.dispose();
+    } finally {
+      sibling.destroy();
+    }
   });
 });

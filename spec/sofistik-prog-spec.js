@@ -16,13 +16,16 @@ describe("SOFiSTiK program switching in the outline", () => {
 
   afterEach(async () => {
     editor.destroy();
+    lumine.config.unset("navigation-panel.sofistik.icons");
     await lumine.packages.deactivatePackage("navigation-panel");
   });
 
   async function showPrograms(icons = true) {
     lumine.config.set("navigation-panel.sofistik.icons", icons);
     const { ScannerSofistik } = require("../lib/scanner-sofistik");
-    tree.update(await new ScannerSofistik(editor).getHeaders(), { instant: true });
+    const { presentHeaders } = require("../lib/editor-snapshot");
+    const headers = await new ScannerSofistik(editor.getBuffer()).getHeaders();
+    tree.update(presentHeaders(headers, editor), { instant: true });
     await new Promise((resolve) => requestAnimationFrame(resolve));
     tree.focusHeaderList();
   }
@@ -59,6 +62,39 @@ describe("SOFiSTiK program switching in the outline", () => {
     expect(tree.element.querySelector(".sofistik-navi-icon")).toBeNull();
     pressSpace();
     expect(editor.lineTextForBufferRow(0)).toBe("  -PrOg aqua urs:1");
+  });
+
+  it("toggles chapter icons independently and preserves the rest of each line", async () => {
+    editor.setText("!+!chapter First\n!-!chapter Last");
+    await showPrograms();
+    const [first, last] = tree.element.querySelectorAll(".sofistik-navi-icon");
+    first.click();
+    expect(first.classList).toContain("icon-fold");
+    last.click();
+    expect(last.classList).toContain("icon-unfold");
+    expect(editor.getText()).toBe("!-!chapter First\n!+!chapter Last");
+    first.click();
+    expect(editor.getText()).toBe("!+!chapter First\n!+!chapter Last");
+  });
+
+  it("ignores stale callbacks when another directive replaces the original", async () => {
+    editor.setText("!+!chapter First\n  +PROG aqua");
+    const { ScannerSofistik } = require("../lib/scanner-sofistik");
+    const { bindSofistikActions } = require("../lib/sofistik-actions");
+    const [raw] = await new ScannerSofistik(editor.getBuffer()).getHeaders();
+    const chapter = { ...raw };
+    const program = { ...raw.children[0] };
+    bindSofistikActions(chapter, editor, true);
+    bindSofistikActions(program, editor, false);
+    const replacement = "!+!chapter Other\n  +PROG ase";
+    editor.setText(replacement);
+    const icon = {};
+    chapter.display.props.on.click({ currentTarget: icon });
+    program.toggleProg();
+    expect(editor.getText()).toBe(replacement);
+    expect(icon.className).toBeUndefined();
+    expect(raw.display).toBeUndefined();
+    expect(raw.children[0].toggleProg).toBeUndefined();
   });
 
   it("does not report navigation while editing the selected program", async () => {

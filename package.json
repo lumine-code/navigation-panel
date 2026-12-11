@@ -194,7 +194,7 @@
         },
         "maxHeadingDepth": {
           "title": "Max heading depth",
-          "description": "Maximum section level to include in the outline (real level, not user level). Refocus needed.",
+          "description": "Maximum section depth to include in the outline, based on the heading hierarchy.",
           "type": "integer",
           "minimum": 1,
           "maximum": 64,
@@ -278,7 +278,7 @@
       "properties": {
         "commands": {
           "title": "Section commands",
-          "description": "Regex pattern matched against the LaTeX command name. Use `|` to match multiple names. Case-sensitive, no capture groups allowed. Refocus needed.",
+          "description": "Regex pattern matched against the LaTeX command name. Use `|` to match multiple names. Case-sensitive, no capture groups allowed.",
           "type": "object",
           "properties": {
             "4": {
@@ -328,13 +328,13 @@
       "properties": {
         "showInBlock": {
           "title": "Show sections inside define block",
-          "description": "Include sections defined inside `#define` blocks in the outline. Refocus needed.",
+          "description": "Include sections defined inside `#define` blocks in the outline.",
           "type": "boolean",
           "default": true
         },
         "icons": {
           "title": "Show chapter/program icons",
-          "description": "Show clickable icons next to chapters and programs for toggling their state. Refocus needed.",
+          "description": "Show clickable icons next to chapters and programs for toggling their state.",
           "type": "boolean",
           "default": true
         }

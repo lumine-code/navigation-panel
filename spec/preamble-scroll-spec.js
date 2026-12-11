@@ -1,7 +1,7 @@
 const path = require("node:path");
 
 describe("editor outline tracking before the first header", () => {
-  let editor, observer, publish, viewport, scrollTop, tracing;
+  let adapter, editor, observer, publish, viewport, scrollTop, tracing;
 
   beforeEach(async () => {
     await lumine.packages.activatePackage(path.resolve(__dirname, ".."));
@@ -16,14 +16,16 @@ describe("editor outline tracking before the first header", () => {
     scrollTop = spyOn(lumine.views.getView(editor), "getScrollTop").and.returnValue(0);
     tracing = true;
     publish = jasmine.createSpy("headers");
-    const { EditorHeaderObserver } = require("../lib/editor-adapter");
-    observer = new EditorHeaderObserver(editor, publish, { traceVisible: () => tracing });
+    const { EditorAdapter } = require("../lib/editor-adapter");
+    adapter = new EditorAdapter({ traceVisible: () => tracing });
+    adapter.observeHeaders(editor, publish);
+    observer = adapter.activeObserver;
     await conditionPromise(() => observer.headers?.length === 2);
     publish.calls.reset();
   });
 
   afterEach(async () => {
-    observer?.destroy();
+    adapter?.destroy();
     editor?.destroy();
     await lumine.packages.deactivatePackage("navigation-panel");
   });
@@ -67,7 +69,8 @@ describe("editor outline tracking before the first header", () => {
 
   it("does not infer a start boundary from an empty outline", async () => {
     editor.setText("Plain text\nwithout headings");
-    await observer.update({ instant: true });
+    observer.outline.request();
+    await conditionPromise(() => observer.headers?.length === 0);
 
     expect(observer.headers).toEqual([]);
     expect(publish.calls.mostRecent().args[1].scrollBoundary).toBeNull();

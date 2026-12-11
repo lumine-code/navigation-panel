@@ -6,6 +6,11 @@ const { Disposable } = require("lumine");
 // ~/.lumine/packages-dev first.
 const packageRoot = path.join(__dirname, "..");
 
+function getTextEditorHeaders(editor) {
+  const { captureEditorSnapshot, createScanner } = require("../lib/editor-snapshot");
+  return createScanner(captureEditorSnapshot(editor))?.getHeaders() ?? null;
+}
+
 // The spec runner freezes setTimeout, so etch renders are awaited by polling
 // on animation frames instead of timers.
 function pollUntil(condition, timeoutMs = 15000) {
@@ -445,7 +450,7 @@ describe("navigation-panel", () => {
   });
 
   it("keeps the final cursor row after a reentrant move", async () => {
-    const { EditorHeaderObserver } = require("../lib/editor-adapter");
+    const { EditorAdapter } = require("../lib/editor-adapter");
     const editor = lumine.workspace.buildTextEditor();
     editor.setText("zero\none\ntwo");
     const cursor = editor.getLastCursor();
@@ -456,10 +461,9 @@ describe("navigation-panel", () => {
       cursor.setBufferPosition([2, 0]);
     });
     const publish = jasmine.createSpy("publish");
-    const observer = new EditorHeaderObserver(editor, publish, {
-      traceVisible: () => false,
-      markers: null,
-    });
+    const adapter = new EditorAdapter();
+    adapter.observeHeaders(editor, publish);
+    const observer = adapter.activeObserver;
     observer.headers = [
       {
         startPoint: { row: 0, column: 0 },
@@ -485,7 +489,7 @@ describe("navigation-panel", () => {
       expect(cursor.navigationItems[0].startPoint.row).toBe(2);
       expect(publish.calls.count()).toBe(1);
     } finally {
-      observer.destroy();
+      adapter.destroy();
       editor.destroy();
     }
   });
@@ -503,7 +507,6 @@ describe("navigation-panel", () => {
       observer.editorView = {
         getScrollTop: jasmine.createSpy("getScrollTop").and.returnValue(100),
       };
-      observer.scanner = {};
       observer.headers = headers;
       observer.traceVisible = traceVisible;
       observer.emit = jasmine.createSpy("emit");
@@ -689,7 +692,7 @@ describe("navigation-panel", () => {
       const editor = await lumine.workspace.open();
       editor.setText("# One\n\ntext\n\n## Sub\n\n```\n# not a header\n```\n\n# Two\n");
 
-      const scanner = new ScannerMarkdown(editor);
+      const scanner = new ScannerMarkdown(editor.getBuffer());
       const headers = scanner.getHeaders();
 
       expect(headers.length).toBe(2);
@@ -709,7 +712,7 @@ describe("navigation-panel", () => {
       const { ScannerTypst } = require("../lib/scanner-typst");
       const editor = await lumine.workspace.open();
       editor.setText("= One\n\n```typ\n= Hidden\n```\n\n== Two\n");
-      const scanner = new ScannerTypst(editor);
+      const scanner = new ScannerTypst(editor.getBuffer());
 
       for (let iteration = 0; iteration < 2; iteration++) {
         const headers = scanner.getHeaders();
@@ -722,7 +725,7 @@ describe("navigation-panel", () => {
       const { ScannerRest } = require("../lib/scanner-rest");
       const editor = await lumine.workspace.open();
       editor.setText("Title\n=====\n\nSection\n-------\n");
-      const scanner = new ScannerRest(editor);
+      const scanner = new ScannerRest(editor.getBuffer());
 
       for (let iteration = 0; iteration < 2; iteration++) {
         const headers = scanner.getHeaders();
@@ -795,7 +798,7 @@ describe("navigation-panel", () => {
       const { ScannerBibtex } = require("../lib/scanner-bibtex");
       const editor = await lumine.workspace.open();
       editor.setText(text);
-      return new ScannerBibtex(editor).getHeaders();
+      return new ScannerBibtex(editor.getBuffer()).getHeaders();
     }
 
     function flatten(headers) {
@@ -803,7 +806,6 @@ describe("navigation-panel", () => {
     }
 
     it("scans the language-bibtex fixture through the built-in adapter", async () => {
-      const { getTextEditorHeaders } = require("../lib/editor-adapter");
       const bibtexPath =
         lumine.packages.resolvePackagePath("language-bibtex") ??
         path.resolve(__dirname, "..", "..", "language-bibtex");
@@ -997,7 +999,7 @@ describe("navigation-panel", () => {
       const { ScannerPython } = require("../lib/scanner-python");
       const editor = await lumine.workspace.open();
       editor.setText(text);
-      return new ScannerPython(editor).getHeaders();
+      return new ScannerPython(editor.getBuffer()).getHeaders();
     }
 
     it("ignores document cell markers without navigation annotations", async () => {
@@ -1042,7 +1044,6 @@ describe("navigation-panel", () => {
     // to be mapped to the python scanner explicitly — scanner lookup is an
     // exact scope match, not a selector.
     it("scans editors using the IPython grammar", async () => {
-      const { getTextEditorHeaders } = require("../lib/editor-adapter");
       const ipythonPackage = await lumine.packages.activatePackage("language-ipython");
       await ipythonPackage.resourceLoadPromise;
       const grammar = lumine.grammars.grammarForScopeName("source.python.ipy");
@@ -1082,7 +1083,6 @@ describe("navigation-panel", () => {
     });
 
     it("returns no headers when the python scanner is disabled", async () => {
-      const { getTextEditorHeaders } = require("../lib/editor-adapter");
       const ipythonPackage = await lumine.packages.activatePackage("language-ipython");
       await ipythonPackage.resourceLoadPromise;
       lumine.config.set("navigation-panel.scanners.python", false);

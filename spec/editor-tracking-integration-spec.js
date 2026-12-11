@@ -57,7 +57,10 @@ describe("built-in editor tracking work", () => {
     return {
       headers: main.headers,
       rows: [...tree.element.querySelectorAll(".navigation-block")],
-      scan: spyOn(observer.scanner, "getHeaders").and.callThrough(),
+      scan: spyOn(
+        require("../lib/scanner-javascript").ScannerJavascript.prototype,
+        "getHeaders",
+      ).and.callThrough(),
       build: spyOn(main.adapterManager, "buildHeaders").and.callThrough(),
       update: spyOn(tree, "update").and.callThrough(),
       filter: spyOn(tree, "filter").and.callThrough(),

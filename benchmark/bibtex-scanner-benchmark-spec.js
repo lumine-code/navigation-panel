@@ -2,15 +2,17 @@
 //   lumine --test benchmark/bibtex-scanner-benchmark-spec.js
 
 const path = require("path");
+const { TextBuffer } = require("lumine");
 const { ScannerAbstract } = require("../lib/scanner-abstract");
 const { ScannerBibtex } = require("../lib/scanner-bibtex");
 
-const ENTRY_COUNTS = [10, 1000, 10000];
+const HEADING_LIMIT = 5000;
 const SAMPLE_COUNT = 30;
 const WARMUP_COUNT = 5;
 const BATCH_SIZES = new Map([
   [10, 100],
   [1000, 5],
+  [HEADING_LIMIT, 1],
   [10000, 1],
 ]);
 
@@ -73,7 +75,7 @@ function summarize(samples) {
   };
 }
 
-function measureSyncInterleaved(runs, batchSize) {
+async function measureInterleaved(runs, batchSize) {
   const measurements = Object.fromEntries(
     Object.keys(runs).map((name) => [name, { samples: [], checksum: 0 }]),
   );
@@ -85,7 +87,7 @@ function measureSyncInterleaved(runs, batchSize) {
       const measurement = measurements[name];
       const started = performance.now();
       for (let batch = 0; batch < batchSize; batch++) {
-        measurement.checksum += runs[name]();
+        measurement.checksum += await runs[name]();
       }
       if (sample >= 0) {
         measurement.samples.push((performance.now() - started) / batchSize);
@@ -99,18 +101,6 @@ function measureSyncInterleaved(runs, batchSize) {
       { ...summarize(measurement.samples), checksum: measurement.checksum },
     ]),
   );
-}
-
-async function measureAsync(run, batchSize) {
-  let checksum = 0;
-  for (let index = 0; index < WARMUP_COUNT * batchSize; index++) checksum += await run();
-  const samples = [];
-  for (let index = 0; index < SAMPLE_COUNT; index++) {
-    const started = performance.now();
-    for (let batch = 0; batch < batchSize; batch++) checksum += await run();
-    samples.push((performance.now() - started) / batchSize);
-  }
-  return { ...summarize(samples), checksum };
 }
 
 function countCitationDefinitions(groups) {
@@ -129,60 +119,58 @@ function ratio(dividend, divisor) {
 
 describe("BibTeX scanner benchmark", () => {
   it("compares the lexer with a regex baseline and a warm tags query", async () => {
+    jasmine.useRealClock();
+    await lumine.packages.activatePackage(path.join(__dirname, ".."));
     const grammarPackageRoot =
       lumine.packages.resolvePackagePath("language-bibtex") ??
       path.join(__dirname, "..", "..", "language-bibtex");
-    await lumine.packages.activatePackage(grammarPackageRoot);
+    const grammarPackage = await lumine.packages.activatePackage(grammarPackageRoot);
+    await grammarPackage.resourceLoadPromise;
     const editor = await lumine.workspace.open();
-    const grammar = lumine.grammars.grammarForScopeName("text.bibtex");
-    editor.setGrammar(grammar);
-
+    const malformedBuffer = new TextBuffer();
     const rows = [];
     try {
-      for (const entryCount of ENTRY_COUNTS) {
+      editor.setGrammar(lumine.grammars.grammarForScopeName("text.bibtex"));
+      const buffer = editor.getBuffer();
+      const regexScanner = new RegexBaselineScanner(buffer);
+      const lexerScanner = new ScannerBibtex(buffer);
+      const malformedScanner = new ScannerBibtex(malformedBuffer);
+      for (const [entryCount, batchSize] of BATCH_SIZES) {
         editor.setText(sourceWithEntries(entryCount));
+        malformedBuffer.setText(sourceWithBrokenComments(entryCount));
         await editor.whenGrammarSettled();
 
-        const batchSize = BATCH_SIZES.get(entryCount);
-        const regexScanner = new RegexBaselineScanner(editor);
-        const lexerScanner = new ScannerBibtex(editor);
-        const malformedSource = sourceWithBrokenComments(entryCount);
-        const malformedScanner = new ScannerBibtex({
-          getText: () => malformedSource,
-          getLineCount: () => entryCount + 1,
-        });
-        const countRegexMatches = (throughHook) => {
+        const countRegexMatches = async (throughHook) => {
           let count = 0;
           const callback = () => {
             count += 1;
           };
           if (throughHook) {
-            regexScanner.scan(callback);
+            await regexScanner.scan(callback);
           } else {
-            editor.scan(regexScanner.regex, {}, callback);
+            await editor.scan(regexScanner.regex, {}, callback);
           }
           return count;
         };
-        const sync = measureSyncInterleaved(
+        const { regex, lexer, directScan, hookedScan, malformed, tags } = await measureInterleaved(
           {
-            regex: () => regexScanner.getHeaders().length,
-            lexer: () => lexerScanner.getHeaders().length,
+            regex: async () => (await regexScanner.getHeaders()).length,
+            lexer: async () => (await lexerScanner.getHeaders()).length,
             directScan: () => countRegexMatches(false),
             hookedScan: () => countRegexMatches(true),
-            malformed: () => malformedScanner.getHeaders().length,
+            malformed: async () => (await malformedScanner.getHeaders()).length,
+            // Parsing and query compilation are warm. Skip conversion to outline headers.
+            tags: async () =>
+              countCitationDefinitions(await editor.getGrammarQueryCaptureGroups("tagsQuery")),
           },
           batchSize,
         );
-        const { regex, lexer, directScan, hookedScan, malformed } = sync;
-        // This is the fastest plausible tags path: parsing and query compilation are already warm,
-        // and no symbol-to-header conversion cost is included.
-        const queryTags = async () =>
-          countCitationDefinitions(await editor.getGrammarQueryCaptureGroups("tagsQuery"));
-        const tags = await measureAsync(queryTags, batchSize);
 
-        const expectedChecksum = entryCount * (SAMPLE_COUNT + WARMUP_COUNT) * batchSize;
-        expect(regex.checksum).toBe(expectedChecksum);
-        expect(lexer.checksum).toBe(expectedChecksum);
+        const iterations = (SAMPLE_COUNT + WARMUP_COUNT) * batchSize;
+        const expectedChecksum = entryCount * iterations;
+        const expectedHeaders = Math.min(entryCount, HEADING_LIMIT) * iterations;
+        expect(regex.checksum).toBe(expectedHeaders);
+        expect(lexer.checksum).toBe(expectedHeaders);
         expect(directScan.checksum).toBe(expectedChecksum);
         expect(hookedScan.checksum).toBe(expectedChecksum);
         expect(malformed.checksum).toBe(0);
@@ -190,7 +178,7 @@ describe("BibTeX scanner benchmark", () => {
 
         rows.push({
           entries: entryCount,
-          kib: Number((editor.getText().length / 1024).toFixed(1)),
+          kib: Number((buffer.getLength() / 1024).toFixed(1)),
           regexMedianMs: regex.medianMs,
           regexP95Ms: regex.p95Ms,
           lexerMedianMs: lexer.medianMs,
@@ -200,22 +188,25 @@ describe("BibTeX scanner benchmark", () => {
           malformedMedianMs: malformed.medianMs,
           malformedP95Ms: malformed.p95Ms,
           lexerVsRegex: ratio(lexer.medianMs, regex.medianMs),
-          tagsVsLexer: ratio(tags.medianMs, lexer.medianMs),
+          // Compare tags and lexer throughput only when both report every entry.
+          tagsVsLexer: entryCount <= HEADING_LIMIT ? ratio(tags.medianMs, lexer.medianMs) : null,
           hookVsDirect: ratio(hookedScan.medianMs, directScan.medianMs),
         });
       }
     } finally {
+      malformedBuffer.destroy();
       editor.destroy();
     }
 
     const largest = rows[rows.length - 1];
+    const largestComplete = rows.find((row) => row.entries === HEADING_LIMIT);
     const gates = {
       lexerNoSlowerThanRegex:
         largest.lexerMedianMs <= largest.regexMedianMs && largest.lexerP95Ms <= largest.regexP95Ms,
       hookOverheadAtMost5Percent: largest.hookVsDirect <= 1.05,
       lexerP95Below16Ms: largest.lexerP95Ms < 16,
       malformedRecoveryP95Below16Ms: largest.malformedP95Ms < 16,
-      lexerAtLeast4xFasterThanWarmTags: largest.tagsVsLexer >= 4,
+      lexerAtLeast4xFasterThanWarmTags: largestComplete.tagsVsLexer >= 4,
     };
     console.log("[navigation-panel BibTeX benchmark]", JSON.stringify(rows, null, 2));
     console.log("[navigation-panel BibTeX gates]", JSON.stringify(gates));
@@ -226,5 +217,5 @@ describe("BibTeX scanner benchmark", () => {
       malformedRecoveryP95Below16Ms: true,
       lexerAtLeast4xFasterThanWarmTags: true,
     });
-  });
+  }, 180000);
 });

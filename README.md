@@ -91,6 +91,8 @@ The package introduces the concept of multi-level headers. The user enters a tag
 
 For each header, the package can create a marker to highlight the corresponding line of text in the editor. The marker style can be customized.
 
+Visible editors keep their line highlights, scrollbar markers and minimap markers up to date when the buffer changes, including when the editor reloads a file saved by another program. Split views of the same file share one scan. Hidden tabs catch up when shown. The navigation tree follows the active document.
+
 ## Panel interactions
 
 A panel has few handy commands. There are mouse interactions:
