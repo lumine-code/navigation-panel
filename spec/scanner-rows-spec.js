@@ -2,29 +2,38 @@ const path = require("node:path");
 const { TextBuffer } = require("lumine");
 
 describe("navigation scanner row traversal", () => {
-  it("observes cancellation between short matches in the same row", async () => {
-    await lumine.packages.activatePackage(path.resolve(__dirname, ".."));
-    const { ScannerAbstract } = require("../lib/scanner-abstract");
-    const buffer = new TextBuffer();
-    try {
-      buffer.setText("@one @two\n".repeat(8000));
-      const scanner = new ScannerAbstract(buffer);
-      scanner.regex = /@\w+/g;
-      const controller = new AbortController();
-      const matched = [];
-      const pending = scanner.scan(
-        ({ match }) => {
-          matched.push(match[0]);
-          controller.abort();
-        },
-        { signal: controller.signal },
-      );
-      await expectAsync(pending).toBeRejectedWith(jasmine.objectContaining({ name: "AbortError" }));
-      expect(matched).toEqual(["@one"]);
-    } finally {
-      buffer.destroy();
-    }
-  });
+  for (const [mode, suffix] of [
+    ["streaming", ""],
+    ["oversized line", "x".repeat(65537)],
+    ["multiline", ""],
+  ]) {
+    it(`observes cancellation between matches in the same row in ${mode} mode`, async () => {
+      await lumine.packages.activatePackage(path.resolve(__dirname, ".."));
+      const { ScannerAbstract } = require("../lib/scanner-abstract");
+      const buffer = new TextBuffer();
+      try {
+        buffer.setText("@one @two\n".repeat(8000) + suffix);
+        const scanner = new ScannerAbstract(buffer);
+        if (mode === "multiline") scanner.windowRows = 2;
+        scanner.regex = /@\w+/g;
+        const controller = new AbortController();
+        const matched = [];
+        const pending = scanner.scan(
+          ({ match }) => {
+            matched.push(match[0]);
+            controller.abort();
+          },
+          { signal: controller.signal },
+        );
+        await expectAsync(pending).toBeRejectedWith(
+          jasmine.objectContaining({ name: "AbortError" }),
+        );
+        expect(matched).toEqual(["@one"]);
+      } finally {
+        buffer.destroy();
+      }
+    });
+  }
 
   it("keeps the same UTF-16 positions for streamed and individually bounded rows", async () => {
     await lumine.packages.activatePackage(path.resolve(__dirname, ".."));
