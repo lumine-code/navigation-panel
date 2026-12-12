@@ -1,6 +1,6 @@
 /** @jsx etch.dom */
 const etch = require("@lumine-code/etch");
-const { CompositeDisposable, Disposable, Emitter, TextEditor } = require("lumine");
+const { AnimationFrame, CompositeDisposable, Disposable, Emitter, TextEditor } = require("lumine");
 const { NavigationItem, getNavigationItemView, categoryIsVisible } = require("./navi-item");
 
 const FOLLOW_TIME_CONSTANT_MS = 120;
@@ -35,7 +35,8 @@ class NavigationTree {
     this.instant = false;
     this.initializing = initializing;
     this.sourceRevision = 0;
-    this.scrollAnimationID = null;
+    this.scrollFrame = new AnimationFrame();
+    this.revealFrame = new AnimationFrame();
     this.scrollTargetTop = null;
     this.scrollVirtualTop = null;
     this.scrollLastFrameTime = null;
@@ -47,7 +48,7 @@ class NavigationTree {
     this.searchQuery = "";
     this.searchUpdateTimer = null;
     this.animateScroll = this.animateScroll.bind(this);
-    this.cancelScrollAnimation = this.cancelScrollAnimation.bind(this);
+    this.scrollToSelectedHeader = this.scrollToSelectedHeader.bind(this);
 
     this.searchBar = lumine.config.get("navigation-panel.panel.searchBar");
     this.categoryBar = lumine.config.get("navigation-panel.panel.categoryBar");
@@ -61,6 +62,8 @@ class NavigationTree {
     this.standard = true;
 
     this.disposables = new CompositeDisposable(
+      this.scrollFrame,
+      this.revealFrame,
       lumine.commands.add(".navigation-panel", {
         "navigation-panel:all-categories": {
           description: "Show the headers of every category in the panel.",
@@ -253,19 +256,19 @@ class NavigationTree {
     );
     etch.initialize(this);
     const navigationScroller = this.refs.navigationScroller;
-    navigationScroller.addEventListener("wheel", this.cancelScrollAnimation, { passive: true });
-    navigationScroller.addEventListener("pointerdown", this.cancelScrollAnimation, {
-      passive: true,
-    });
+    const stopFollowing = () => this.cancelPendingScroll();
+    navigationScroller.addEventListener("wheel", stopFollowing, { passive: true });
+    navigationScroller.addEventListener("pointerdown", stopFollowing, { passive: true });
     this.disposables.add(
       new Disposable(() => {
-        navigationScroller.removeEventListener("wheel", this.cancelScrollAnimation);
-        navigationScroller.removeEventListener("pointerdown", this.cancelScrollAnimation);
+        navigationScroller.removeEventListener("wheel", stopFollowing);
+        navigationScroller.removeEventListener("pointerdown", stopFollowing);
       }),
     );
     this.disposables.add(lumine.textEditors.add(this.refs.searchEditor, { role: "input" }));
     this.disposables.add(
       this.refs.searchEditor.onDidChange(() => {
+        this.revealFrame.cancel();
         this.searchQuery = this.refs.searchEditor.getText();
         this.scheduleSearchUpdate();
       }),
@@ -275,13 +278,22 @@ class NavigationTree {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.cancelScrollAnimation();
+    this.clearScrollAnimationState();
     clearTimeout(this.resetSelectedHeaderTimer);
     clearTimeout(this.searchUpdateTimer);
     this.disposables.dispose();
     this.emitter.emit("did-destroy");
     this.emitter.dispose();
     return etch.destroy(this);
+  }
+
+  didAttachToWindow() {
+    const owner = this.element.ownerDocument.defaultView;
+    if (this.scrollFrame.pending) {
+      this.scrollLastFrameTime = null;
+      this.scrollFrame.schedule(owner, this.animateScroll);
+    }
+    if (this.revealFrame.pending) this.revealFrame.schedule(owner, this.scrollToSelectedHeader);
   }
 
   onDidDestroy(callback) {
@@ -471,7 +483,7 @@ class NavigationTree {
     this.instant = false;
     this.scrollDirection = 0;
     this.scrollBoundary = null;
-    this.cancelScrollAnimation();
+    this.cancelPendingScroll();
   }
 
   beginInitialization(headers = this.headers) {
@@ -632,20 +644,19 @@ class NavigationTree {
     const container = this.refs.navigationScroller;
     if (!container) return;
     this.scrollTargetTop = clampScrollTop(container, targetScrollTop);
-    if (this.scrollAnimationID !== null) return;
-
-    this.scrollVirtualTop = container.scrollTop;
-    this.scrollLastFrameTime = null;
-    if (Math.abs(this.scrollTargetTop - this.scrollVirtualTop) <= FOLLOW_COMPLETION_THRESHOLD) {
-      container.scrollTop = this.scrollTargetTop;
-      this.clearScrollAnimationState();
-      return;
+    if (!this.scrollFrame.pending) {
+      this.scrollVirtualTop = container.scrollTop;
+      this.scrollLastFrameTime = null;
+      if (Math.abs(this.scrollTargetTop - this.scrollVirtualTop) <= FOLLOW_COMPLETION_THRESHOLD) {
+        container.scrollTop = this.scrollTargetTop;
+        this.clearScrollAnimationState();
+        return;
+      }
     }
-    this.scrollAnimationID = requestAnimationFrame(this.animateScroll);
+    this.scrollFrame.schedule(this.element.ownerDocument.defaultView, this.animateScroll);
   }
 
   animateScroll(timestamp) {
-    this.scrollAnimationID = null;
     const container = this.refs.navigationScroller;
     if (!container || this.scrollTargetTop === null || this.scrollVirtualTop === null) {
       this.clearScrollAnimationState();
@@ -675,18 +686,20 @@ class NavigationTree {
     const alpha = 1 - Math.exp(-elapsed / FOLLOW_TIME_CONSTANT_MS);
     this.scrollVirtualTop += pending * alpha;
     container.scrollTop = this.scrollVirtualTop;
-    this.scrollAnimationID = requestAnimationFrame(this.animateScroll);
+    this.scrollFrame.schedule(this.element.ownerDocument.defaultView, this.animateScroll);
+  }
+
+  cancelPendingScroll() {
+    this.revealFrame.cancel();
+    this.cancelScrollAnimation();
   }
 
   cancelScrollAnimation() {
-    if (this.scrollAnimationID !== null) {
-      cancelAnimationFrame(this.scrollAnimationID);
-    }
+    this.scrollFrame.cancel();
     this.clearScrollAnimationState();
   }
 
   clearScrollAnimationState() {
-    this.scrollAnimationID = null;
     this.scrollTargetTop = null;
     this.scrollVirtualTop = null;
     this.scrollLastFrameTime = null;
@@ -787,7 +800,7 @@ class NavigationTree {
   resetSelectedHeaderOnFocusOut() {
     clearTimeout(this.resetSelectedHeaderTimer);
     this.resetSelectedHeaderTimer = setTimeout(() => {
-      if (!this.element || this.element.contains(document.activeElement)) {
+      if (!this.element || this.hasFocus()) {
         return;
       }
       this.resetSelectedHeader();
@@ -1018,7 +1031,7 @@ class NavigationTree {
 
   toggleSearchFocus() {
     const searchElement = this.refs.searchEditor && this.refs.searchEditor.element;
-    if (searchElement && searchElement.contains(document.activeElement)) {
+    if (searchElement && searchElement.contains(searchElement.ownerDocument.activeElement)) {
       this.focus();
     } else {
       this.focusSearch();
@@ -1039,7 +1052,7 @@ class NavigationTree {
   }
 
   hasFocus() {
-    return Boolean(this.element && this.element.contains(document.activeElement));
+    return Boolean(this.element && this.element.contains(this.element.ownerDocument.activeElement));
   }
 
   copyHeaderText(target) {
@@ -1068,9 +1081,12 @@ class NavigationTree {
 
   clearQuery(options = {}) {
     this.searchQuery = "";
-    this.refs.searchEditor.setText("");
+    if (this.refs.searchEditor.getBuffer().getLength()) this.refs.searchEditor.setText("");
     if (options.scrollToSelection) {
-      requestAnimationFrame(() => this.scrollToSelectedHeader());
+      this.revealFrame.schedule(
+        this.element.ownerDocument.defaultView,
+        this.scrollToSelectedHeader,
+      );
     }
   }
 

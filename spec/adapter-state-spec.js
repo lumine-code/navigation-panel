@@ -148,9 +148,9 @@ describe("incremental adapter tracking", () => {
       expect(animate).toHaveBeenCalledWith(0);
       expect(scroller.scrollTop).toBe(600);
       expect(tree.scrollTargetTop).toBe(0);
-      expect(tree.scrollAnimationID).not.toBeNull();
+      expect(tree.scrollFrame.pending).toBeTrue();
       scroller.dispatchEvent(new Event(type));
-      expect(tree.scrollAnimationID).toBeNull();
+      expect(tree.scrollFrame.pending).toBeFalse();
       expect(tree.scrollTargetTop).toBeNull();
     }
   });
@@ -176,7 +176,7 @@ describe("incremental adapter tracking", () => {
 
     expect(scroller.scrollTop).toBe(0);
     expect(animate).not.toHaveBeenCalled();
-    expect(tree.scrollAnimationID).toBeNull();
+    expect(tree.scrollFrame.pending).toBeFalse();
   });
 
   it("clears a retired provider's start boundary before the next source arrives", () => {
@@ -188,7 +188,7 @@ describe("incremental adapter tracking", () => {
 
     expect(main.scrollBoundary).toBeNull();
     expect(tree.scrollBoundary).toBeNull();
-    expect(tree.scrollAnimationID).toBeNull();
+    expect(tree.scrollFrame.pending).toBeFalse();
   });
 
   it("restores the start boundary when recreating the panel without another publication", async () => {
@@ -285,9 +285,9 @@ describe("incremental adapter tracking", () => {
       tree.instant = true;
       tree.updateState([], {});
       expect(tree.refs.navigationScroller.scrollTop).toBe(0);
-      expect(tree.scrollAnimationID).not.toBeNull();
+      expect(tree.scrollFrame.pending).toBeTrue();
       scroller.dispatchEvent(new WheelEvent("wheel"));
-      expect(tree.scrollAnimationID).toBeNull();
+      expect(tree.scrollFrame.pending).toBeFalse();
       expect(tree.scrollTargetTop).toBeNull();
     } finally {
       tree.refs.navigationScroller = scroller;
@@ -307,7 +307,7 @@ describe("incremental adapter tracking", () => {
       tree.scrollToElement({ offsetTop: 500 });
       expect(tree.refs.navigationScroller.scrollTop).toBe(415);
       expect(animate).not.toHaveBeenCalled();
-      expect(tree.scrollAnimationID).toBeNull();
+      expect(tree.scrollFrame.pending).toBeFalse();
     } finally {
       tree.refs.navigationScroller = scroller;
     }

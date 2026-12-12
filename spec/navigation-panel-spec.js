@@ -1152,6 +1152,7 @@ describe("navigation-panel", () => {
       spyOn(window, "cancelAnimationFrame").and.callFake((id) => pending.delete(id));
       return {
         pendingCount: () => pending.size,
+        pendingId: () => pending.keys().next().value,
         step(timestamp) {
           const entry = pending.entries().next().value;
           if (!entry) return false;
@@ -1193,12 +1194,12 @@ describe("navigation-panel", () => {
       tree.scrollToElement({ offsetTop: 500 });
       expect(frames.pendingCount()).toBe(1);
       frames.step(0);
-      const pendingFrame = tree.scrollAnimationID;
+      const pendingFrame = frames.pendingId();
       const frameRequests = window.requestAnimationFrame.calls.count();
 
       tree.scrollToElement({ offsetTop: 600 });
       expect(window.requestAnimationFrame.calls.count()).toBe(frameRequests);
-      expect(tree.scrollAnimationID).toBe(pendingFrame);
+      expect(frames.pendingId()).toBe(pendingFrame);
       expect(frames.pendingCount()).toBe(1);
       expect(tree.scrollTargetTop).toBe(515);
     });
@@ -1215,7 +1216,7 @@ describe("navigation-panel", () => {
 
       expect(tree.refs.navigationScroller.scrollTop).toBe(515);
       expect(tree.scrollTargetTop).toBeNull();
-      expect(tree.scrollAnimationID).toBeNull();
+      expect(tree.scrollFrame.pending).toBeFalse();
       expect(frames.pendingCount()).toBe(0);
     });
 
@@ -1225,12 +1226,12 @@ describe("navigation-panel", () => {
       const frames = installAnimationFrameHarness();
 
       tree.scrollToElement({ offsetTop: 500 });
-      const pendingFrame = tree.scrollAnimationID;
+      const pendingFrame = frames.pendingId();
       tree.scrollToElement({ offsetTop: 40 });
 
       expect(window.cancelAnimationFrame).toHaveBeenCalledOnceWith(pendingFrame);
       expect(tree.scrollTargetTop).toBeNull();
-      expect(tree.scrollAnimationID).toBeNull();
+      expect(tree.scrollFrame.pending).toBeFalse();
       expect(frames.pendingCount()).toBe(0);
     });
 
@@ -1246,8 +1247,61 @@ describe("navigation-panel", () => {
 
       expect(tree.refs.navigationScroller.scrollTop).toBe(300);
       expect(tree.scrollTargetTop).toBeNull();
-      expect(tree.scrollAnimationID).toBeNull();
+      expect(tree.scrollFrame.pending).toBeFalse();
       expect(frames.pendingCount()).toBe(0);
+    });
+
+    it("coalesces requests to reveal the selection and cancels them when tracking ends", () => {
+      tree = new NavigationTree();
+      const frames = installAnimationFrameHarness();
+      const reveal = spyOn(tree, "scrollToSelectedHeader");
+      const request = () => tree.clearQuery({ scrollToSelection: true });
+      request();
+      request();
+      expect(frames.pendingCount()).toBe(1);
+      frames.step(16);
+      expect(reveal).toHaveBeenCalledTimes(1);
+
+      request();
+      tree.refs.navigationScroller.dispatchEvent(new Event("wheel"));
+      expect(frames.pendingCount()).toBe(0);
+      request();
+      tree.resetSource();
+      expect(frames.pendingCount()).toBe(0);
+      request();
+      const stale = window.requestAnimationFrame.calls.mostRecent().args[0];
+      tree.destroy();
+      stale(32);
+      expect(reveal).toHaveBeenCalledTimes(1);
+    });
+
+    it("transfers a pending scroll to the adopted document and ignores the old frame", () => {
+      tree = new NavigationTree();
+      attachFakeScroller();
+      const frames = installAnimationFrameHarness();
+      tree.animateScrollTo(500);
+      const stale = window.requestAnimationFrame.calls.mostRecent().args[0];
+      const destination = {
+        requestAnimationFrame: jasmine.createSpy("request").and.returnValues(1, 2),
+        cancelAnimationFrame: jasmine.createSpy("cancel"),
+      };
+      Object.defineProperty(tree.element, "ownerDocument", {
+        configurable: true,
+        value: { defaultView: destination },
+      });
+      try {
+        tree.didAttachToWindow();
+        expect(frames.pendingCount()).toBe(0);
+        expect(destination.requestAnimationFrame).toHaveBeenCalledTimes(1);
+        stale(1000);
+        expect(tree.refs.navigationScroller.scrollTop).toBe(0);
+        destination.requestAnimationFrame.calls.first().args[0](20);
+        expect(tree.refs.navigationScroller.scrollTop).toBeGreaterThan(0);
+        tree.resetSource();
+        expect(destination.cancelAnimationFrame).toHaveBeenCalledOnceWith(2);
+      } finally {
+        delete tree.element.ownerDocument;
+      }
     });
   });
 
