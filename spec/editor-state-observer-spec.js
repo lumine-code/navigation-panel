@@ -90,6 +90,58 @@ describe("text editor outline state publications", () => {
     expect(scrollTop).not.toHaveBeenCalled();
   });
 
+  it("locates cursors in ordered sibling groups without walking the outline on each move", async () => {
+    scan.and.returnValue(
+      Array.from({ length: 2000 }, (_, row) => ({
+        text: String(row),
+        startPoint: { row, column: 0 },
+        lastRow: row,
+        revel: 1,
+        children: [],
+      })),
+    );
+    await rescan();
+    let reads = 0;
+    for (const [row, header] of observer.headers.entries()) {
+      Object.defineProperty(header.startPoint, "row", {
+        get() {
+          reads++;
+          return row;
+        },
+      });
+    }
+    publish.calls.reset();
+    editor.setCursorBufferPosition([2, 0], { autoscroll: false });
+    await Promise.resolve();
+    expect(editor.getLastCursor().navigationItems[0]).toBe(observer.headers[2]);
+    expect(reads).toBeLessThan(16);
+    reads = 0;
+    expect(observer.handleVisibleChange()).toBeFalse();
+    expect(reads).toBe(0);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the last matching sibling for duplicate and unordered header rows", async () => {
+    for (const rows of [
+      [0, 2, 2, 9],
+      [0, 6, 2, 9],
+    ]) {
+      scan.and.returnValue(
+        rows.map((row) => ({
+          text: String(row),
+          startPoint: { row, column: 0 },
+          lastRow: row,
+          revel: 1,
+          children: [],
+        })),
+      );
+      await rescan();
+      editor.setCursorBufferPosition([6, 0], { autoscroll: false });
+      await Promise.resolve();
+      expect(editor.getLastCursor().navigationItems[0]).toBe(observer.headers[2]);
+    }
+  });
+
   it("does not publish movement within a section or a burst returning to its original section", async () => {
     editor.setCursorBufferPosition([2, 0], { autoscroll: false });
     await Promise.resolve();

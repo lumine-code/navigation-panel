@@ -195,4 +195,40 @@ describe("Asynchronous navigation headings", () => {
       sibling.destroy();
     }
   });
+
+  it("stops a delayed publication if a marker consumer edits the shared buffer", async () => {
+    const sibling = editor.copy();
+    const previous = observer.headers;
+    let edit = false;
+    const first = adapter.outlines.observeMarkers(editor, () => {
+      if (!edit) return;
+      edit = false;
+      sibling.getBuffer().insert([0, 0], "// intro\n");
+    });
+    const later = jasmine.createSpy("remaining marker consumer");
+    const second = adapter.outlines.observeMarkers(sibling, later);
+    try {
+      later.calls.reset();
+      const scan = await startDelayedScan();
+      edit = true;
+      await scan.finish([
+        { text: "Obsolete", children: [], startPoint: { row: 0, column: 0 }, revel: 1 },
+      ]);
+      expect(editor.lineTextForBufferRow(0)).toBe("// intro");
+      expect(later).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+      expect(observer.headers).toBe(previous);
+
+      observer.outline.request();
+      await waitForFrames(() => !observer.isUpdating);
+      expect(later).toHaveBeenCalledTimes(1);
+      expect(later.calls.first().args[0].map((point) => point.startPoint.row)).toEqual([1, 3]);
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(observer.headers.map((header) => header.text)).toEqual(["First", "Second"]);
+    } finally {
+      second.dispose();
+      first.dispose();
+      sibling.destroy();
+    }
+  });
 });
