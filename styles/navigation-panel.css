@@ -126,7 +126,11 @@
           }
         }
 
-        &:is(:hover, [data-context-menu-hover]) {
+        &:is(
+          :hover:where(:not([data-scroll-hover-muted] *)),
+          [data-scroll-hover],
+          [data-context-menu-hover]
+        ) {
           background: var(--navigation-shader);
         }
         &.current .navigation-text {
@@ -147,7 +151,11 @@
             color: var(--accent-link-color);
           }
 
-          &:is(:hover, [data-context-menu-hover]) {
+          &:is(
+            :hover:where(:not([data-scroll-hover-muted] *)),
+            [data-scroll-hover],
+            [data-context-menu-hover]
+          ) {
             background: color-mix(in srgb, var(--accent-indicator-color) 10%, transparent);
           }
         }
