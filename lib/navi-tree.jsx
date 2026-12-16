@@ -305,6 +305,7 @@ class NavigationTree {
   }
 
   render() {
+    this.revealCompleted = false;
     const states = {
       visibility: this.visibility,
       collapseWork: this.collapseWork,
@@ -472,6 +473,14 @@ class NavigationTree {
       if (Object.hasOwn(props, "scrollBoundary")) {
         this.scrollBoundary = props.scrollBoundary;
       }
+      // Commit the outline and its reveal together when the provider also
+      // replaces the document layout in this turn.
+      if (props.synchronous) {
+        etch.updateSync(this);
+        this.readAfterUpdate();
+        this.revealCompleted = true;
+        return Promise.resolve();
+      }
     }
     return etch.update(this);
   }
@@ -549,6 +558,7 @@ class NavigationTree {
   }
 
   readAfterUpdate() {
+    if (this.revealCompleted) return;
     this.collapseWork = null;
     this.restoreSelectedHeader();
     this.scrollToCurrent();

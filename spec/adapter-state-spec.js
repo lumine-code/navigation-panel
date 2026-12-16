@@ -87,6 +87,25 @@ describe("incremental adapter tracking", () => {
     );
   }
 
+  it("publishes the new outline and its scroll position together for a synchronous snapshot", async () => {
+    const scroller = setScrollGeometry();
+    const headers = initialHeaders();
+    headers[0].children[0].currentCount = 0;
+    headers[0].stackCount = 0;
+    headers[1].currentCount = 1;
+    const reveal = spyOn(tree, "scrollToCurrent").and.callThrough();
+    publish(headers, { instant: true, synchronous: true });
+    expect(scroller.querySelector(".navigation-block.current .navigation-text").textContent).toBe(
+      "Section Two",
+    );
+    expect(scroller.scrollTop).toBe(485);
+    await lumine.views.getNextUpdatePromise();
+    expect(reveal).toHaveBeenCalledTimes(1);
+    publish(initialHeaders(), { instant: true });
+    await lumine.views.getNextUpdatePromise();
+    expect(reveal).toHaveBeenCalledTimes(2);
+  });
+
   it("tracks an empty service patch to the exact start ahead of visible and current rows", () => {
     const scroller = setScrollGeometry();
     publish(null, { ...changes(), instant: true });

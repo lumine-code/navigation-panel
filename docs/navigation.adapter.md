@@ -37,6 +37,7 @@ type NavigationAdapter = {
       options?: {
         loading?: boolean;
         instant?: boolean;
+        synchronous?: boolean;
         scrollDirection?: number;
         scrollBoundary?: "start" | null;
         stateChanges?: Array<{
@@ -122,6 +123,8 @@ module.exports = {
 `observeHeaders` is a **push**: call the callback once immediately with the current list, then again on every change. The panel does not poll.
 
 The panel positions a newly observed outline immediately. Subsequent tracking updates animate by default. Pass `{ instant: true }` for an intentional immediate reveal after initialization; it controls scrolling rather than whether the headers were computed synchronously.
+
+When a document changes its layout in a single operation, pass `{ synchronous: true, instant: true }` with the complete header snapshot to update the outline and reveal the current entry in the same turn. Leave `synchronous` unset for frequent updates so the panel can combine them.
 
 An adapter that loads an outline in stages sends `{ loading: true }` with its first callback, including an empty placeholder, and `{ loading: false }` with the completed snapshot. While loading, omitted `loading` fields retain the previous value. The panel keeps all initial positioning immediate through the partial snapshots, current-entry updates and final DOM update, then enables smooth tracking. A later `loading: true` starts a new initialization, for example after replacing the document in an existing pane item. Adapters with a complete first snapshot can omit `loading` entirely.
 
