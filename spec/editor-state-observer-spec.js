@@ -70,6 +70,24 @@ describe("text editor outline state publications", () => {
     editor.destroy();
   });
 
+  it("uses the same cursor counts before and after commitment across short rows", async () => {
+    editor.setText(["hello", "a", "", "world", "x", "y", "four", "", "next"].join("\n"));
+    await rescan();
+    const counts = () => [
+      observer.headers[0].currentCount,
+      observer.headers[0].stackCount,
+      observer.headers[0].children[0].currentCount,
+      observer.headers[1].currentCount,
+    ];
+    const session = editor.beginColumnSelection([0, 2]);
+    session.update([8, 4]);
+    await Promise.resolve();
+    expect(counts()).toEqual([1, 2, 1, 2]);
+    session.commit();
+    await Promise.resolve();
+    expect(counts()).toEqual([1, 2, 1, 2]);
+  });
+
   it("publishes only affected cursor entries and reuses the structural path index", async () => {
     const tree = observer.headers;
     const paths = observer.headerPaths;

@@ -79,6 +79,38 @@ describe("built-in editor tracking work", () => {
     expect([...tree.element.querySelectorAll(".navigation-block")]).toEqual(work.rows);
   }
 
+  it("marks every covered section before release and restores cursor paths on cancel or commit", async () => {
+    const work = watchWork();
+    const drag = editor.beginColumnSelection([0, 0]);
+    drag.update([41, 4]);
+    await flushMicrotasks();
+    expect(editor.getCursorCount()).toBe(1);
+    expect(main.headers[0].currentCount).toBe(10);
+    expect(main.headers[0].children[0].currentCount).toBe(30);
+    expect(main.headers[0].stackCount).toBe(40);
+    expect(main.headers[1].currentCount).toBe(1);
+    expect(main.headers[1].children[0].currentCount).toBe(1);
+    expect(tree.element.querySelectorAll(".navigation-block.current").length).toBe(4);
+    drag.update([12, 4]);
+    await flushMicrotasks();
+    expect(main.headers[0].children[0].currentCount).toBe(3);
+    expect(main.headers[1].stackCount).toBe(0);
+    drag.cancel();
+    await flushMicrotasks();
+    expect(main.headers[0].currentCount).toBe(1);
+    expect(main.headers[0].children[0].currentCount).toBe(0);
+    const extra = editor.beginColumnSelection([40, 1], { preserve: true });
+    extra.update([41, 3]);
+    await flushMicrotasks();
+    expect(main.headers[0].currentCount).toBe(1);
+    expect(main.headers[1].children[0].currentCount).toBe(1);
+    extra.commit();
+    await flushMicrotasks();
+    expect(main.headers[1].stackCount).toBe(2);
+    expect(main.headers[1].children[0].currentCount).toBe(1);
+    expectStateOnly(work);
+  });
+
   it("changes the current section without rescanning, filtering or replacing rows", async () => {
     const work = watchWork();
     editor.setCursorBufferPosition([41, 0], { autoscroll: false });
