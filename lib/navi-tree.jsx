@@ -259,6 +259,13 @@ class NavigationTree {
     const stopFollowing = () => this.cancelPendingScroll();
     navigationScroller.addEventListener("wheel", stopFollowing, { passive: true });
     navigationScroller.addEventListener("pointerdown", stopFollowing, { passive: true });
+    if (typeof lumine.scrollbars.createPageScroller === "function") {
+      this.scrollNavigation = lumine.scrollbars.bindNavigation(navigationScroller, {
+        stepsOnly: true,
+        onStart: stopFollowing,
+      });
+      this.disposables.add(this.scrollNavigation);
+    }
     this.disposables.add(
       new Disposable(() => {
         navigationScroller.removeEventListener("wheel", stopFollowing);
@@ -440,7 +447,7 @@ class NavigationTree {
             {`Incomplete outline: ${this.headers.outlineStatus.omittedRows} oversized row context(s) omitted${this.headers.outlineStatus.headingLimit ? "; first 5000 headings shown" : ""}.`}
           </div>
         ) : null}
-        <div class="navigation-scroller" ref="navigationScroller" tabIndex={-1}>
+        <div key="scroller" class="navigation-scroller" ref="navigationScroller" tabIndex={-1}>
           {naviList}
         </div>
         {categoryBar}
@@ -759,6 +766,9 @@ class NavigationTree {
       return;
     }
 
+    // The newly selected header may already be visible and need no scroll.
+    // A pending step must not carry it out of view after that decision.
+    this.scrollNavigation?.interrupt();
     const previous = this.refs.navigationScroller.querySelector(".navigation-block.selected");
     if (previous) {
       previous.classList.remove("selected");

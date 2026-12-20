@@ -51,6 +51,38 @@ describe("Navigation Panel command activity", () => {
     return blocks;
   }
 
+  it("keeps the scroll commands bound when the incomplete outline warning changes", async () => {
+    lumine.config.set("editor.smoothScrolling", false);
+    const scroller = tree.refs.navigationScroller;
+    const incomplete = headers.slice();
+    incomplete.outlineStatus = { complete: false, omittedRows: 1 };
+    for (const outline of [incomplete, headers]) {
+      await tree.update(outline, { synchronous: true });
+      expect(tree.refs.navigationScroller).toBe(scroller);
+      scroller.scrollTop = 0;
+      await lumine.commands.dispatch(scroller, "core:scroll-down");
+      expect(scroller.scrollTop).toBeGreaterThan(0);
+    }
+  });
+
+  it("stops a pending step when the next selected header is already visible", async () => {
+    lumine.config.set("editor.smoothScrolling", true);
+    const blocks = selectVisibleLeaf();
+    const scroller = tree.refs.navigationScroller;
+    const media = window.matchMedia.bind(window);
+    spyOn(window, "matchMedia").and.callFake((query) =>
+      query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
+    );
+    lumine.commands.dispatch(scroller, "core:scroll-down");
+    const finished = tree.scrollNavigation.finished;
+    expect(tree.scrollNavigation.active).toBeTrue();
+    lumine.commands.dispatch(scroller, "navigation-panel:select-next-header");
+    expect(tree.scrollNavigation.active).toBeFalse();
+    await finished;
+    expect(tree.getVisibleSelectedHeaderBlock()).toBe(blocks[2]);
+    expect(scroller.scrollTop).toBe(0);
+  });
+
   it("reveals its overlay when the next selected row is already visible", () => {
     const blocks = selectVisibleLeaf();
     const scroller = tree.refs.navigationScroller;
