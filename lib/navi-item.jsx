@@ -10,10 +10,20 @@ function categoryIsVisible(item, states) {
   return Boolean(states[category || "standard"]);
 }
 
+function hasVisibleDescendant(item) {
+  return !!item.visibility || item.children.some(hasVisibleDescendant);
+}
+
+function autoExpanded(item) {
+  return item.stackCount > 0 || !!(item.traceByVisibility && hasVisibleDescendant(item));
+}
+
 class NavigationItem {
   constructor(props) {
     this.updateProps(props);
-    if (this.states.visibility === 2 || this.states.collapseWork === 2) {
+    this.window = props.window;
+    if (this.window) this.showChildren = props.expanded;
+    else if (this.states.visibility === 2 || this.states.collapseWork === 2) {
       this.showChildren = this.computeAutoCollapseShow();
     } else {
       this.showChildren = Boolean(this.states.visibility);
@@ -33,13 +43,7 @@ class NavigationItem {
   }
 
   computeAutoCollapseShow() {
-    if (this.item.stackCount > 0) {
-      return true;
-    }
-    if (this.item.traceByVisibility) {
-      return this.item.visibility > 0 || this.checkChildrenVisibility(this.item);
-    }
-    return false;
+    return autoExpanded(this.item);
   }
 
   updateProps(props) {
@@ -55,7 +59,8 @@ class NavigationItem {
 
   destroy() {
     if (itemViews.get(this.item) === this) itemViews.delete(this.item);
-    etch.destroy(this);
+    if (this.window) etch.destroySync(this);
+    else etch.destroy(this);
   }
 
   updateVisibility() {
@@ -78,7 +83,7 @@ class NavigationItem {
   hasVisibleTrace() {
     return Boolean(
       this.item.visibility ||
-      (!this.showChildren && this.item.children.length && this.checkChildrenVisibility(this.item)),
+      (!this.showChildren && this.item.children.length && hasVisibleDescendant(this.item)),
     );
   }
 
@@ -97,7 +102,7 @@ class NavigationItem {
     }
 
     let naviList;
-    if (this.item.children.length && this.showChildren) {
+    if (!this.window && this.item.children.length && this.showChildren) {
       naviList = this.item.children.map((item) => {
         return (
           <NavigationItem
@@ -141,13 +146,6 @@ class NavigationItem {
     );
   }
 
-  checkChildrenVisibility(item) {
-    return (
-      item.visibility ||
-      !!item.children.filter((child) => this.checkChildrenVisibility(child)).length
-    );
-  }
-
   scrollToLine(e) {
     if (!this.item.navigate) return;
     if (e.ctrlKey) {
@@ -175,7 +173,8 @@ class NavigationItem {
       return Boolean(options.allowAlreadyCollapsed);
     }
     this.showChildren = !collapsed;
-    etch.update(this);
+    if (this.window) this.window.toggle(this.item, this.showChildren);
+    else etch.update(this);
     return true;
   }
 
@@ -195,4 +194,10 @@ function getNavigationItemView(item) {
   return itemViews.get(item) ?? null;
 }
 
-module.exports = { NavigationItem, getNavigationItemView, categoryIsVisible };
+module.exports = {
+  NavigationItem,
+  getNavigationItemView,
+  categoryIsVisible,
+  autoExpanded,
+  hasVisibleDescendant,
+};

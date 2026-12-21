@@ -1186,6 +1186,40 @@ describe("navigation-panel", () => {
       }
     });
 
+    it("navigates, collapses and follows headings outside a large mounted window", async () => {
+      const make = (id) => ({
+        id,
+        text: "Heading " + id,
+        classList: [],
+        children: [],
+        visibility: 0,
+        currentCount: 0,
+        stackCount: 0,
+      });
+      const root = make("root");
+      root.children = Array.from({ length: 5000 }, (_, i) => make(i));
+      tree = new NavigationTree();
+      tree.visibility = 1;
+      tree.element.style.cssText = "height:260px;width:300px";
+      jasmine.attachToDOM(tree.element);
+      await tree.update([root], { instant: true });
+      const port = tree.refs.navigationScroller;
+      expect(port.querySelectorAll(".navigation-block").length).toBeLessThan(80);
+      tree.selectAdjacentHeader(-1);
+      expect(tree.getSelectedHeaderBlock().textContent).toContain("Heading 4999");
+      tree.setSelectedHeaderCollapsed(true);
+      expect(port.querySelectorAll(".navigation-block").length).toBe(1);
+      tree.setSelectedHeaderCollapsed(false);
+      tree.resetSelectedHeader();
+      root.children[3200].visibility = 1;
+      tree.updateState([root.children[3200]], { instant: true });
+      expect(port.scrollTop).toBeGreaterThan(0);
+      expect(port.querySelector(".navigation-block.visible").textContent).toContain("Heading 3200");
+      await tree.update([make("single")], { instant: true });
+      expect(port.querySelectorAll(".navigation-block").length).toBe(1);
+      expect(port.textContent).toContain("Heading single");
+    });
+
     it("retargets an active animation without scheduling another frame", () => {
       tree = new NavigationTree();
       attachFakeScroller();

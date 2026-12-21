@@ -7,14 +7,7 @@ const FOLLOW_TIME_CONSTANT_MS = 120;
 const FOLLOW_COMPLETION_THRESHOLD = 0.5;
 const FOLLOW_MAX_ELAPSED_MS = 200;
 
-// it's required to ommit double scroll request
-// 1. from page scroll observer
-// 2. from cursor observer
-let SCROLL_SKIP = 0;
-
-function skipNextScroll() {
-  SCROLL_SKIP += 1;
-}
+const HeaderWindow = require("./header-window");
 
 function clampScrollTop(container, value) {
   const scrollHeight = Number(container.scrollHeight);
@@ -35,6 +28,8 @@ class NavigationTree {
     this.instant = false;
     this.initializing = initializing;
     this.sourceRevision = 0;
+    this.skipScroll = 0;
+    this.skipNextScroll = () => this.skipScroll++;
     this.scrollFrame = new AnimationFrame();
     this.revealFrame = new AnimationFrame();
     this.scrollTargetTop = null;
@@ -255,12 +250,15 @@ class NavigationTree {
       }),
     );
     etch.initialize(this);
+    this.writeAfterUpdate();
     const navigationScroller = this.refs.navigationScroller;
     const stopFollowing = () => this.cancelPendingScroll();
     navigationScroller.addEventListener("wheel", stopFollowing, { passive: true });
     navigationScroller.addEventListener("pointerdown", stopFollowing, { passive: true });
     if (typeof lumine.scrollbars.createPageScroller === "function") {
       this.scrollNavigation = lumine.scrollbars.bindNavigation(navigationScroller, {
+        wheel: true,
+        onScroll: () => this.headerWindow?.viewport.update(),
         stepsOnly: true,
         onStart: stopFollowing,
       });
@@ -285,6 +283,7 @@ class NavigationTree {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.headerWindow?.dispose();
     this.clearScrollAnimationState();
     clearTimeout(this.resetSelectedHeaderTimer);
     clearTimeout(this.searchUpdateTimer);
@@ -311,7 +310,19 @@ class NavigationTree {
     return this.destroyed;
   }
 
+  writeAfterUpdate() {
+    const body = this.refs?.windowBody;
+    if (this.headerWindow && this.headerWindow.body !== body) {
+      this.headerWindow.dispose();
+      this.headerWindow = null;
+    }
+    if (!body || !this.windowSource || this.destroyed) return;
+    this.headerWindow ??= new HeaderWindow(this, body);
+    this.headerWindow.project(this.windowSource.items, this.windowSource.states);
+  }
+
   render() {
+    this.windowSource = null;
     this.revealCompleted = false;
     const states = {
       visibility: this.visibility,
@@ -370,21 +381,33 @@ class NavigationTree {
       );
     } else if (items.some((item) => categoryIsVisible(item, states))) {
       let wspace = this.textWrap || !items ? "unset" : "max-content";
-      naviList = (
-        <div class="navigation-list" style={{ width: wspace }}>
-          {items.map((item) => {
-            return (
-              <NavigationItem
-                item={item}
-                key={item.id}
-                skipNextScroll={skipNextScroll}
-                clearSearchAfterNavigate={this.clearSearchAfterNavigate.bind(this)}
-                states={states}
-              />
-            );
-          })}
-        </div>
-      );
+      if (HeaderWindow.needed(items)) {
+        this.windowSource = { items, states };
+        naviList = (
+          <div
+            key="windowed"
+            ref="windowBody"
+            role="tree"
+            class="navigation-list"
+            style={{ width: wspace }}
+          />
+        );
+      } else
+        naviList = (
+          <div key="ordinary" class="navigation-list" style={{ width: wspace }}>
+            {items.map((item) => {
+              return (
+                <NavigationItem
+                  item={item}
+                  key={item.id}
+                  skipNextScroll={this.skipNextScroll}
+                  clearSearchAfterNavigate={this.clearSearchAfterNavigate.bind(this)}
+                  states={states}
+                />
+              );
+            })}
+          </div>
+        );
     } else {
       naviList = (
         <div class="navigation-list panel-empty-state">
@@ -493,7 +516,7 @@ class NavigationTree {
   }
 
   resetSource() {
-    SCROLL_SKIP = 0;
+    this.skipScroll = 0;
     this.sourceRevision++;
     this.initializing = false;
     this.instant = false;
@@ -542,6 +565,11 @@ class NavigationTree {
       }
     }
 
+    if (this.visibility === 2 && this.headerWindow) {
+      this.headerWindow.updateVisibility(items);
+      this.scrollToCurrent();
+      return null;
+    }
     if (this.visibility === 2) {
       const revision = this.sourceRevision;
       return this.updateAutoCollapseVisibility(items, revision).then(() => {
@@ -572,8 +600,9 @@ class NavigationTree {
   }
 
   scrollToCurrent() {
-    if (SCROLL_SKIP) {
-      SCROLL_SKIP -= 1;
+    if (this.scrollNavigation?.active) return;
+    if (this.skipScroll) {
+      this.skipScroll -= 1;
       return;
     }
     let scroller = this.refs.navigationScroller;
@@ -582,6 +611,10 @@ class NavigationTree {
     }
     if (this.scrollBoundary === "start") {
       return this.scrollToOffset(0);
+    }
+    if (this.headerWindow) {
+      const target = this.headerWindow.follow();
+      return target ? this.scrollToElement(target) : this.cancelScrollAnimation();
     }
     let element;
     let elements = scroller.getElementsByClassName("navigation-block visible");
@@ -645,11 +678,13 @@ class NavigationTree {
     if (
       this.initializing ||
       this.instant ||
+      !lumine.config.get("editor.smoothScrolling") ||
       this.element.ownerDocument.defaultView.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       this.instant = false;
       this.cancelScrollAnimation();
       container.scrollTop = clampScrollTop(container, targetScrollTop);
+      this.headerWindow?.viewport.update();
       return;
     }
 
@@ -703,6 +738,7 @@ class NavigationTree {
     const alpha = 1 - Math.exp(-elapsed / FOLLOW_TIME_CONSTANT_MS);
     this.scrollVirtualTop += pending * alpha;
     container.scrollTop = this.scrollVirtualTop;
+    this.headerWindow?.viewport.update();
     this.scrollFrame.schedule(this.element.ownerDocument.defaultView, this.animateScroll);
   }
 
@@ -730,6 +766,12 @@ class NavigationTree {
   }
 
   getSelectedHeaderBlock() {
+    if (this.headerWindow) {
+      const window = this.headerWindow;
+      return window.block(
+        window.viewport.positions.get(window.selected) ?? Math.max(0, window.current()),
+      );
+    }
     const blocks = this.getSelectableHeaderBlocks();
     if (!blocks.length) {
       return null;
@@ -774,7 +816,11 @@ class NavigationTree {
       previous.classList.remove("selected");
     }
 
-    this.selectedNavigationIndex = this.getSelectableHeaderBlocks().indexOf(block);
+    if (this.headerWindow) {
+      this.selectedNavigationIndex = Number(block.dataset.index);
+      this.headerWindow.selected =
+        this.headerWindow.viewport.items[this.selectedNavigationIndex].item;
+    } else this.selectedNavigationIndex = this.getSelectableHeaderBlocks().indexOf(block);
     this.scrollToElement(block);
     this.focus();
     if (this.navigationSelectionActive && this.hasFocus()) {
@@ -793,6 +839,11 @@ class NavigationTree {
   }
 
   restoreSelectedHeaderAtIndex() {
+    if (this.headerWindow) {
+      if (this.navigationSelectionActive && this.hasFocus())
+        this.headerWindow.block(this.selectedNavigationIndex)?.classList.add("selected");
+      return;
+    }
     if (!this.navigationSelectionActive || !this.hasFocus()) {
       return;
     }
@@ -807,6 +858,7 @@ class NavigationTree {
   }
 
   resetSelectedHeader() {
+    if (this.headerWindow) this.headerWindow.selected = null;
     if (this.refs.navigationScroller) {
       const selected = this.refs.navigationScroller.querySelector(".navigation-block.selected");
       if (selected) {
@@ -832,6 +884,7 @@ class NavigationTree {
   }
 
   selectAdjacentHeader(direction) {
+    if (this.headerWindow) return this.headerWindow.adjacent(direction);
     const blocks = this.getSelectableHeaderBlocks();
     if (!blocks.length) {
       return;
@@ -909,7 +962,8 @@ class NavigationTree {
     }
 
     if (collapsed) {
-      this.collapseSelectedHeaderParent(tree);
+      if (this.headerWindow) this.headerWindow.collapseParent(block);
+      else this.collapseSelectedHeaderParent(tree);
     }
   }
 
