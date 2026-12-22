@@ -1,6 +1,6 @@
 # navigation.adapter
 
-Supplies the navigation panel's outline for a pane item that is not a text document — a PDF's bookmarks, a notebook's cells, the images in a folder.
+Supplies the navigation panel's outline for a pane item, including grammar-specific text editors, PDF bookmarks, notebook cells and images in a folder.
 
 |             |                                                                       |
 | ----------- | --------------------------------------------------------------------- |
@@ -140,7 +140,7 @@ An adapter that is registered while its item is already active is **subscribed i
 
 The panel keeps the existing tree when a pane split produces a new item sharing the same buffer, so a split does not flash an empty outline. An adapter for a non-buffer item does not benefit from that and should return its headers promptly.
 
-Adapters are consulted in registration order; the first whose `handlesItem` returns `true` wins.
+Adapters are consulted in registration order. The first whose `handlesItem` returns `true` wins. A change of grammar on the active text editor repeats this selection, falling back to the built-in scanner when no adapter matches. Include exact buffer positions on text editor entries so the panel can display markers and fold sections.
 
 ## Teardown
 

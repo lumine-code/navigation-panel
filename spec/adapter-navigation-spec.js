@@ -31,6 +31,29 @@ describe("navigation-panel adapter navigation", () => {
     await lumine.packages.deactivatePackage("navigation-panel");
   });
 
+  it("reselects a grammar-specific adapter without switching tabs", async () => {
+    await lumine.packages.activatePackage("language-javascript");
+    const editor = await lumine.workspace.open();
+    const previous = editor.getGrammar();
+    const grammar = lumine.grammars.grammarForScopeName("source.js");
+    let active = 0;
+    const adapter = {
+      handlesItem: (item) => item === editor && item.getGrammar() === grammar,
+      observeHeaders(item, publish) {
+        active++;
+        publish([{ text: "Source", children: [] }]);
+        return new Disposable(() => active--);
+      },
+      navigateTo() {},
+    };
+    leases.push(main.consumeNavigationAdapter(adapter));
+    editor.setGrammar(grammar);
+    await conditionPromise(() => active === 1, "adapter activated");
+    editor.setGrammar(previous);
+    await conditionPromise(() => active === 0, "adapter released");
+    expect(main.adapterManager.active).toBe(main.builtinEditorAdapter);
+  });
+
   function attach(headers) {
     const item = {
       element: document.createElement("div"),
