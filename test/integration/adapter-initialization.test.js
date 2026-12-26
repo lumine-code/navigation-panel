@@ -29,7 +29,9 @@ describe("adapter outline initialization", () => {
     animate = t.mock.method(tree, "animateScrollTo");
   }
 
-  afterEach(async () => {
+  afterEach(async (t) => {
+    // Closing a pane item schedules work on the workspace's own clock.
+    t.mock.timers.reset();
     for (const lease of leases) lease.dispose();
     await lumine.packages.deactivatePackage("navigation-panel");
     for (const item of items)
@@ -227,6 +229,9 @@ describe("adapter outline initialization", () => {
     assert.equal(scroller.querySelector(".navigation-block"), null);
     cancelled.publish(headers(30, false, "Cancelled"), { loading: false });
     active.publish(headers(60, false, "Active"), { loading: false });
+    // Cross the second load's original deadline as well. A superseded
+    // indicator must not replace the completed document.
+    t.mock.timers.tick(150);
     await settle();
     expectCurrentRevealed("Active 60");
     assert.equal(scroller.querySelector(".dock-loading"), null);
