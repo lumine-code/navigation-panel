@@ -102,14 +102,14 @@ describe("header navigation", () => {
         assert.equal(lumine.views.getView(editor).contains(document.activeElement), true);
         assert.equal(publish.mock.callCount(), 1);
         assert.equal(publish.mock.calls.at(-1)?.arguments[1]?.visibilityChanges, undefined);
-        assert.ok(main.headers[0].currentCount === 0);
-        assert.ok(main.headers[0].stackCount === 0);
-        assert.ok(main.headers[1].currentCount === 0);
+        assert.equal(main.headers[0].currentCount, 0);
+        assert.equal(main.headers[0].stackCount, 0);
+        assert.equal(main.headers[1].currentCount, 0);
         assert.equal(main.headers[1].stackCount, 1);
         assert.equal(main.headers[1].children[0].currentCount, 1);
         assert.equal(main.headers[1].children[0].stackCount, 1);
         if (tracing === "changed viewport") {
-          assert.ok(main.headers[0].children[0].visibility === 0);
+          assert.equal(main.headers[0].children[0].visibility, 0);
           assert.equal(main.headers[1].children[0].visibility, 1);
           assert.equal(observer.lastScrollTop, 1000);
           assert.equal(publish.mock.calls.at(-1).arguments[1].scrollDirection, 1000);

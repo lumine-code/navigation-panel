@@ -50,7 +50,7 @@ describe("navigation-panel marker layer", () => {
   describe("activation", () => {
     it("activates and observes its configuration", () => {
       assert.equal(lumine.packages.isPackageActive("navigation-panel"), true);
-      assert.ok(markerLayer.maxDepth === 0);
+      assert.equal(markerLayer.maxDepth, 0);
 
       lumine.config.set("navigation-panel.marker.maxDepth", 3);
       assert.equal(markerLayer.maxDepth, 3);
@@ -187,10 +187,9 @@ describe("navigation-panel marker layer", () => {
 
         assert.equal(first.props.getItems(first)[0].row, 4);
         assert.equal(second.props.getItems(second)[0].row, 2);
-        assert.deepEqual(
-          sibling.screenPositionForBufferPosition.mock.calls.map((call) => call.arguments),
-          [[headers[0].startPoint]],
-        );
+        assert.deepEqual(globalThis.callArgs(sibling.screenPositionForBufferPosition), [
+          [headers[0].startPoint],
+        ]);
       } finally {
         sibling.destroy();
       }
@@ -261,7 +260,7 @@ describe("navigation-panel marker layer", () => {
       try {
         await lumine.packages.deactivatePackage("navigation-panel");
         assert.equal(release.mock.callCount(), 1);
-        assert.ok(markerLayer.layers.size === 0);
+        assert.equal(markerLayer.layers.size, 0);
         assert.equal(layer.cache.has("data"), false);
         publish(headers);
         lumine.config.set("navigation-panel.marker.maxDepth", 2);

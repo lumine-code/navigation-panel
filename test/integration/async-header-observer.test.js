@@ -123,7 +123,7 @@ describe("Asynchronous navigation headings", () => {
     assert.equal(headers, observer.headers);
     assert.notEqual(headers, raw);
     assert.equal(publish.mock.calls.at(0).arguments[1].stateChanges, undefined);
-    assert.ok(headers[0].currentCount === 0);
+    assert.equal(headers[0].currentCount, 0);
     assert.equal(headers[1].currentCount, 1);
     for (const header of raw) {
       assert.equal(header.editor, undefined);
@@ -195,14 +195,10 @@ describe("Asynchronous navigation headings", () => {
       ];
       await scan.finish(result);
       assert.equal(scanner.mock.callCount(), 1);
-      assert.deepEqual(
-        markers.refresh.mock.calls.map((call) => call.arguments),
-        [[sibling, result]],
-      );
-      assert.deepEqual(
-        update.mock.calls.map((call) => call.arguments),
-        [[[{ startPoint: result[0].startPoint, revel: 1 }]]],
-      );
+      assert.deepEqual(globalThis.callArgs(markers.refresh), [[sibling, result]]);
+      assert.deepEqual(globalThis.callArgs(update), [
+        [[{ startPoint: result[0].startPoint, revel: 1 }]],
+      ]);
       assert.equal(publish.mock.callCount(), 0);
       overview.dispose();
     } finally {

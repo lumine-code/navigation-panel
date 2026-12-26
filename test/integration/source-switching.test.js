@@ -155,18 +155,15 @@ describe("navigation source subscriptions", () => {
     navigate({ focus: false });
 
     assert.equal(headers[0].children[0].navigate, navigate);
-    assert.deepEqual(
-      adapter.navigateTo.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(adapter.navigateTo), [
       [
-        [
-          second,
-          headers[0].children[0],
-          {
-            focus: false,
-          },
-        ],
+        second,
+        headers[0].children[0],
+        {
+          focus: false,
+        },
       ],
-    );
+    ]);
     assert.equal(headers[0].editor, second);
     assert.equal(headers[0].children[0].editor, second);
     assert.equal(raw[0].editor, first);

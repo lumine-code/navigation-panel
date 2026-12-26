@@ -67,7 +67,7 @@ describe("editor outline tracking before the first header", () => {
 
     assert.equal(publish.mock.calls.at(-1).arguments[1].scrollBoundary, "start");
     assert.equal(observer.headers[1].currentCount, 1);
-    assert.ok(observer.headers[1].visibility === 0);
+    assert.equal(observer.headers[1].visibility, 0);
   });
 
   it("clears the boundary as soon as the first header enters the viewport", () => {

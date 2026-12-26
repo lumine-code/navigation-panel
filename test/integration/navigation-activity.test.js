@@ -82,7 +82,7 @@ describe("Navigation Panel command activity", () => {
     assert.equal(tree.scrollNavigation.active, false);
     await finished;
     assert.equal(tree.getVisibleSelectedHeaderBlock(), blocks[2]);
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
   });
 
   it("reveals its overlay when the next selected row is already visible", () => {
@@ -97,10 +97,7 @@ describe("Navigation Panel command activity", () => {
     lumine.commands.dispatch(scroller, "navigation-panel:select-next-header");
     assert.equal(tree.getVisibleSelectedHeaderBlock(), blocks[2]);
     assert.equal(scroller.scrollTop, before);
-    assert.deepEqual(
-      reveal.mock.calls.map((call) => call.arguments),
-      [[scroller]],
-    );
+    assert.deepEqual(globalThis.callArgs(reveal), [[scroller]]);
     assert.equal(controller.activity.active, true);
   });
 
@@ -112,10 +109,7 @@ describe("Navigation Panel command activity", () => {
       lumine.commands.dispatch(scroller, `navigation-panel:${direction}-selected-header`);
       assert.deepEqual(tree.getSelectableHeaderBlocks(), blocks);
       assert.equal(scroller.scrollTop, before);
-      assert.deepEqual(
-        reveal.mock.calls.map((call) => call.arguments),
-        [[scroller]],
-      );
+      assert.deepEqual(globalThis.callArgs(reveal), [[scroller]]);
       assert.equal(controller.activity.active, true);
     });
   }
@@ -130,10 +124,7 @@ describe("Navigation Panel command activity", () => {
       const handler = t.mock.method(tree, method, () => {});
       lumine.commands.dispatch(tree.refs.navigationScroller, `navigation-panel:${command}`);
       assert.equal(handler.mock.callCount(), 1);
-      assert.deepEqual(
-        reveal.mock.calls.map((call) => call.arguments),
-        [[tree.refs.navigationScroller]],
-      );
+      assert.deepEqual(globalThis.callArgs(reveal), [[tree.refs.navigationScroller]]);
       assert.equal(controller.activity.active, true);
     });
   }

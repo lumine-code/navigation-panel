@@ -133,11 +133,7 @@ describe("navigation-panel adapter navigation", () => {
     assert.equal(new Set(tree.searches.map((header) => header.id)).size, 4);
     const texts = tree.element.querySelectorAll(".navigation-text");
     for (const text of texts) text.click();
-    assert.equal(
-      new Set(setup.navigateTo.mock.calls.map((call) => call.arguments).map((args) => args[1].id))
-        .size,
-      4,
-    );
+    assert.equal(new Set(globalThis.callArgs(setup.navigateTo).map((args) => args[1].id)).size, 4);
 
     const items = main.getVisibleHeaderListItems();
     assert.equal(
@@ -169,7 +165,7 @@ describe("navigation-panel adapter navigation", () => {
     tree.searchQuery = "Change";
     tree.update(main.headers, { instant: true });
     await pollUntil(() => tree.element.querySelectorAll(".navigation-block").length === 2);
-    assert.ok(tree.element.querySelectorAll(".badge").length === 0);
+    assert.equal(tree.element.querySelectorAll(".badge").length, 0);
     assert.equal(main.navigationList.secondaryTextForItem(main.headers[0]), undefined);
   });
 

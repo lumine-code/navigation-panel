@@ -79,10 +79,7 @@ describe("navigation-panel item actions", () => {
       "navigation-panel:open-selected-header",
     );
 
-    assert.deepEqual(
-      confirm.mock.calls.map((call) => call.arguments),
-      [[header]],
-    );
+    assert.deepEqual(globalThis.callArgs(confirm), [[header]]);
   });
 
   for (const [command, callback] of [

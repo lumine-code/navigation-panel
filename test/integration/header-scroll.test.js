@@ -6,14 +6,8 @@ function nextFrame() {
   return new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
-async function until(condition) {
-  const start = performance.now();
-  while (performance.now() - start < 15000) {
-    if (condition()) return;
-    await nextFrame();
-  }
-  throw new Error("Timed out waiting for the header list");
-}
+const waitForHeader = (condition) =>
+  globalThis.conditionPromise(condition, "the header list to settle", 15000, 16);
 
 describe("header click at the bottom of an overflowing list", () => {
   let main, editor, tree, controller;
@@ -39,9 +33,9 @@ describe("header click at the bottom of an overflowing list", () => {
       lumine.commands.dispatch(tree.element, "navigation-panel:text-wrap-toggle");
     }
     tree.element.style.cssText = "width:280px;height:240px;max-height:240px";
-    await until(() => tree.element.querySelectorAll(".navigation-text").length === 80);
-    await until(() => document.activeElement === tree.refs.navigationScroller);
-    await until(() => !tree.initializing);
+    await waitForHeader(() => tree.element.querySelectorAll(".navigation-text").length === 80);
+    await waitForHeader(() => document.activeElement === tree.refs.navigationScroller);
+    await waitForHeader(() => !tree.initializing);
     controller = lumine.scrollbars.attach(tree.refs.navigationScroller, {
       kind: "panel",
       layout: "overlay",
@@ -56,7 +50,7 @@ describe("header click at the bottom of an overflowing list", () => {
 
   it("keeps the end space and scroll position through every frame after navigation", async () => {
     const scroller = tree.refs.navigationScroller;
-    await until(
+    await waitForHeader(
       () =>
         controller.publicGeometry?.scrollEndInset > 0 &&
         controller.publicGeometry.scrollHeight === scroller.scrollHeight &&

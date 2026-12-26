@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 const { Disposable } = require("lumine");
 
@@ -127,7 +126,7 @@ describe("incremental adapter tracking", () => {
       stateChanges: [],
     });
 
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
     assert.equal(tree.scrollDirection, -25);
     assert.equal(main.headers, headers);
     assert.deepEqual([...scroller.querySelectorAll(".navigation-block")], blocks);
@@ -139,11 +138,11 @@ describe("incremental adapter tracking", () => {
   it("preserves the start boundary across state patches until an explicit null clears it", () => {
     const scroller = setScrollGeometry();
     publish(null, { instant: true, scrollBoundary: "start", stateChanges: [] });
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
 
     scroller.scrollTop = 600;
     publish(null, { instant: true, stateChanges: [] });
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
 
     publish(null, { instant: true, scrollBoundary: null, stateChanges: [] });
     assert.equal(scroller.scrollTop, 415);
@@ -153,7 +152,7 @@ describe("incremental adapter tracking", () => {
     const scroller = setScrollGeometry();
     publish(initialHeaders(), { instant: true, scrollBoundary: "start" });
     await lumine.views.getNextUpdatePromise();
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
 
     publish(initialHeaders(), { instant: true });
     await lumine.views.getNextUpdatePromise();
@@ -167,9 +166,9 @@ describe("incremental adapter tracking", () => {
 
     for (const type of ["wheel", "pointerdown"]) {
       publish(null, { scrollBoundary: "start", stateChanges: [] });
-      assert.ok(animate.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [0])));
+      globalThis.assertCalledWith(animate, 0);
       assert.equal(scroller.scrollTop, 600);
-      assert.ok(tree.scrollTargetTop === 0);
+      assert.equal(tree.scrollTargetTop, 0);
       assert.equal(tree.scrollFrame.pending, true);
       scroller.dispatchEvent(new Event(type));
       assert.equal(tree.scrollFrame.pending, false);
@@ -185,7 +184,7 @@ describe("incremental adapter tracking", () => {
     publish(null, { loading: true, scrollBoundary: "start", stateChanges: [] });
 
     assert.equal(tree.initializing, true);
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
     assert.equal(animate.mock.callCount(), 0);
   });
 
@@ -196,7 +195,7 @@ describe("incremental adapter tracking", () => {
 
     publish(null, { scrollBoundary: "start", stateChanges: [] });
 
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
     assert.equal(animate.mock.callCount(), 0);
     assert.equal(tree.scrollFrame.pending, false);
   });
@@ -204,7 +203,7 @@ describe("incremental adapter tracking", () => {
   it("clears a retired provider's start boundary before the next source arrives", () => {
     const scroller = setScrollGeometry();
     publish(null, { instant: true, scrollBoundary: "start", stateChanges: [] });
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
 
     lease.dispose();
 
@@ -226,7 +225,7 @@ describe("incremental adapter tracking", () => {
 
     tree.scrollToCurrent();
 
-    assert.ok(scroller.scrollTop === 0);
+    assert.equal(scroller.scrollTop, 0);
   });
 
   it("updates only state classes while keeping the outline and its DOM identities", (t) => {
@@ -242,10 +241,7 @@ describe("incremental adapter tracking", () => {
     assert.equal(build.mock.callCount(), 0);
     assert.equal(update.mock.callCount(), 0);
     assert.equal(filter.mock.callCount(), 0);
-    assert.deepEqual(
-      published.mock.calls.map((call) => call.arguments),
-      [[main.editor, headers]],
-    );
+    assert.deepEqual(globalThis.callArgs(published), [[main.editor, headers]]);
     observation.dispose();
     assert.deepEqual([...tree.element.querySelectorAll(".navigation-block")], blocks);
     assert.equal(blocks[1].classList.contains("current"), false);
@@ -311,7 +307,7 @@ describe("incremental adapter tracking", () => {
     try {
       tree.instant = true;
       tree.updateState([], {});
-      assert.ok(tree.refs.navigationScroller.scrollTop === 0);
+      assert.equal(tree.refs.navigationScroller.scrollTop, 0);
       assert.equal(tree.scrollFrame.pending, true);
       scroller.dispatchEvent(new WheelEvent("wheel"));
       assert.equal(tree.scrollFrame.pending, false);

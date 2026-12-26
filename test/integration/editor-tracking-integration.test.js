@@ -95,11 +95,11 @@ describe("built-in editor tracking work", () => {
     drag.update([12, 4]);
     await flushMicrotasks();
     assert.equal(main.headers[0].children[0].currentCount, 3);
-    assert.ok(main.headers[1].stackCount === 0);
+    assert.equal(main.headers[1].stackCount, 0);
     drag.cancel();
     await flushMicrotasks();
     assert.equal(main.headers[0].currentCount, 1);
-    assert.ok(main.headers[0].children[0].currentCount === 0);
+    assert.equal(main.headers[0].children[0].currentCount, 0);
     const extra = editor.beginColumnSelection([40, 1], { preserve: true });
     extra.update([41, 3]);
     await flushMicrotasks();
@@ -119,7 +119,7 @@ describe("built-in editor tracking work", () => {
 
     assert.equal(work.publish.mock.callCount(), 1);
     assert.ok(work.publish.mock.calls.at(-1).arguments[1].stateChanges.length > 0);
-    assert.ok(main.headers[0].stackCount === 0);
+    assert.equal(main.headers[0].stackCount, 0);
     assert.equal(main.headers[1].stackCount, 1);
     assert.equal(main.headers[1].children[0].currentCount, 1);
     await conditionPromise(
@@ -171,7 +171,7 @@ describe("built-in editor tracking work", () => {
       "resized editor visibility",
     );
 
-    assert.ok(scroll() === 0);
+    assert.equal(scroll(), 0);
     assert.equal(work.publish.mock.callCount(), 1);
     expectStateOnly(work);
   });
@@ -236,8 +236,8 @@ describe("built-in editor tracking work", () => {
 
     assert.equal(main.headers[1].children[0].currentCount, 1);
     assert.equal(main.headers[1].children[0].visibility, 1);
-    assert.ok(main.headers[0].currentCount === 0);
-    assert.ok(main.headers[0].visibility === 0);
+    assert.equal(main.headers[0].currentCount, 0);
+    assert.equal(main.headers[0].visibility, 0);
     assert.equal(work.publish.mock.callCount(), 1);
     expectStateOnly(work);
   });

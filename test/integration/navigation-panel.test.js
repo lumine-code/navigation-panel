@@ -1,6 +1,5 @@
 const { describe, beforeEach, it, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const { Disposable } = require("lumine");
@@ -369,8 +368,8 @@ describe("navigation-panel", () => {
 
       const built = manager.buildHeaders(headers, fakeItem);
 
-      const depthReads = configGet.mock.calls
-        .map((call) => call.arguments)
+      const depthReads = globalThis
+        .callArgs(configGet)
         .filter(([key]) => key === "navigation-panel.editor.maxHeadingDepth");
       assert.equal(depthReads.length, 1);
       assert.equal(built[0].children[0].text, "Section A");
@@ -556,22 +555,12 @@ describe("navigation-panel", () => {
       assert.equal(observer.markVisibleItems(), true);
       assert.equal(observer.editor.getVisibleRowRange.mock.callCount(), 1);
       assert.equal(observer.editor.bufferPositionForScreenPosition.mock.callCount(), 2);
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          observer.editor.bufferPositionForScreenPosition.mock.calls,
-          [[10, 0]],
-        ),
-      );
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          observer.editor.bufferPositionForScreenPosition.mock.calls,
-          [[20, Infinity]],
-        ),
-      );
-      assert.ok(headers[9].visibility === 0);
+      globalThis.assertCalledWith(observer.editor.bufferPositionForScreenPosition, [10, 0]);
+      globalThis.assertCalledWith(observer.editor.bufferPositionForScreenPosition, [20, Infinity]);
+      assert.equal(headers[9].visibility, 0);
       assert.equal(headers[10].visibility, 1);
       assert.equal(headers[20].visibility, 1);
-      assert.ok(headers[21].visibility === 0);
+      assert.equal(headers[21].visibility, 0);
 
       assert.equal(observer.markVisibleItems(), false);
       assert.equal(observer.editor.bufferPositionForScreenPosition.mock.callCount(), 4);
@@ -592,22 +581,19 @@ describe("navigation-panel", () => {
       );
       observer.editorView.getScrollTop.mock.mockImplementation(() => 600);
       assert.equal(observer.handleVisibleChange(), true);
-      assert.ok(first.visibility === 0);
+      assert.equal(first.visibility, 0);
       assert.equal(second.visibility, 1);
-      assert.deepEqual(
-        observer.emit.mock.calls.map((call) => call.arguments),
+      assert.deepEqual(globalThis.callArgs(observer.emit), [
         [
-          [
-            {
-              scrollDirection: 500,
-              visibilityChanges: [
-                { path: [0], visibility: 0 },
-                { path: [1], visibility: 1 },
-              ],
-            },
-          ],
+          {
+            scrollDirection: 500,
+            visibilityChanges: [
+              { path: [0], visibility: 0 },
+              { path: [1], visibility: 1 },
+            ],
+          },
         ],
-      );
+      ]);
     });
 
     it("applies visibility-only updates without rebuilding or publishing headers", (t) => {
@@ -630,20 +616,17 @@ describe("navigation-panel", () => {
       try {
         mainModule.updateAdapterHeaders(null, props);
 
-        assert.ok(root.visibility === 0);
+        assert.equal(root.visibility, 0);
         assert.equal(child.visibility, 1);
-        assert.deepEqual(
-          updateVisibility.mock.calls.map((call) => call.arguments),
+        assert.deepEqual(globalThis.callArgs(updateVisibility), [
           [
-            [
-              [root, child],
-              {
-                ...props,
-                scrollBoundary: null,
-              },
-            ],
+            [root, child],
+            {
+              ...props,
+              scrollBoundary: null,
+            },
           ],
-        );
+        ]);
         assert.equal(update.mock.callCount(), 0);
         assert.equal(buildHeaders.mock.callCount(), 0);
         assert.equal(markDirty.mock.callCount(), 0);
@@ -659,11 +642,11 @@ describe("navigation-panel", () => {
       const observer = buildObserver(t, { headers: [first, second] });
 
       assert.equal(observer.clearVisibleItems(), true);
-      assert.ok(first.visibility === 0);
-      assert.ok(second.visibility === 0);
+      assert.equal(first.visibility, 0);
+      assert.equal(second.visibility, 0);
       assert.equal(observer.markVisibleItems(), true);
       assert.equal(first.visibility, 1);
-      assert.ok(second.visibility === 0);
+      assert.equal(second.visibility, 0);
     });
 
     it("traces only while the navigation tree is the visible dock item", (t) => {
@@ -1361,7 +1344,7 @@ describe("navigation-panel", () => {
       assert.equal(tree.refs.navigationScroller.scrollTop, 515);
       assert.equal(tree.scrollTargetTop, null);
       assert.equal(tree.scrollFrame.pending, false);
-      assert.ok(frames.pendingCount() === 0);
+      assert.equal(frames.pendingCount(), 0);
     });
 
     it("cancels an active animation when the target enters the comfortable band", (t) => {
@@ -1373,13 +1356,10 @@ describe("navigation-panel", () => {
       const pendingFrame = frames.pendingId();
       tree.scrollToElement({ offsetTop: 40 });
 
-      assert.deepEqual(
-        window.cancelAnimationFrame.mock.calls.map((call) => call.arguments),
-        [[pendingFrame]],
-      );
+      assert.deepEqual(globalThis.callArgs(window.cancelAnimationFrame), [[pendingFrame]]);
       assert.equal(tree.scrollTargetTop, null);
       assert.equal(tree.scrollFrame.pending, false);
-      assert.ok(frames.pendingCount() === 0);
+      assert.equal(frames.pendingCount(), 0);
     });
 
     it("stops following when another input changes the panel scroll position", (t) => {
@@ -1395,7 +1375,7 @@ describe("navigation-panel", () => {
       assert.equal(tree.refs.navigationScroller.scrollTop, 300);
       assert.equal(tree.scrollTargetTop, null);
       assert.equal(tree.scrollFrame.pending, false);
-      assert.ok(frames.pendingCount() === 0);
+      assert.equal(frames.pendingCount(), 0);
     });
 
     it("coalesces requests to reveal the selection and cancels them when tracking ends", (t) => {
@@ -1411,10 +1391,10 @@ describe("navigation-panel", () => {
 
       request();
       tree.refs.navigationScroller.dispatchEvent(new Event("wheel"));
-      assert.ok(frames.pendingCount() === 0);
+      assert.equal(frames.pendingCount(), 0);
       request();
       tree.resetSource();
-      assert.ok(frames.pendingCount() === 0);
+      assert.equal(frames.pendingCount(), 0);
       request();
       const stale = window.requestAnimationFrame.mock.calls.at(-1).arguments[0];
       tree.destroy();
@@ -1443,17 +1423,14 @@ describe("navigation-panel", () => {
       });
       try {
         tree.didAttachToWindow();
-        assert.ok(frames.pendingCount() === 0);
+        assert.equal(frames.pendingCount(), 0);
         assert.equal(destination.requestAnimationFrame.mock.callCount(), 1);
         stale(1000);
-        assert.ok(tree.refs.navigationScroller.scrollTop === 0);
+        assert.equal(tree.refs.navigationScroller.scrollTop, 0);
         destination.requestAnimationFrame.mock.calls.at(0).arguments[0](20);
         assert.ok(tree.refs.navigationScroller.scrollTop > 0);
         tree.resetSource();
-        assert.deepEqual(
-          destination.cancelAnimationFrame.mock.calls.map((call) => call.arguments),
-          [[2]],
-        );
+        assert.deepEqual(globalThis.callArgs(destination.cancelAnimationFrame), [[2]]);
       } finally {
         delete tree.element.ownerDocument;
       }

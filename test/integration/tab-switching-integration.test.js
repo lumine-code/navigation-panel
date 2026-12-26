@@ -113,7 +113,7 @@ describe("cached text editor navigation across tabs", () => {
     assert.equal(calls.build.mock.callCount(), 3);
     assert.equal(calls.render.mock.callCount(), 3);
     assert.equal(main.headers[0].text, "A first");
-    assert.ok(main.headers[0].children[0].currentCount === 0);
+    assert.equal(main.headers[0].children[0].currentCount, 0);
     assert.equal(main.headers[1].children[0].currentCount, 1);
     assert.equal(main.headers[1].children[0].visibility, 1);
     assert.ok(
@@ -213,10 +213,7 @@ describe("cached text editor navigation across tabs", () => {
     const subscription = main.onDidUpdateHeaders(published);
     try {
       await activate(first);
-      assert.deepEqual(
-        published.mock.calls.map((call) => call.arguments),
-        [[first, headers]],
-      );
+      assert.deepEqual(globalThis.callArgs(published), [[first, headers]]);
       assert.equal(main.headers, headers);
       assert.equal(main.headers[0].editor, first);
       for (const spy of Object.values(calls)) assert.equal(spy.mock.callCount(), 0);
@@ -253,7 +250,7 @@ describe("cached text editor navigation across tabs", () => {
     assert.equal(main.editor, first);
     assert.equal(main.headers[0].text, "A first");
     assert.equal(main.headers[0].children[0].currentCount, 1);
-    assert.ok(main.headers[1].children[0].currentCount === 0);
+    assert.equal(main.headers[1].children[0].currentCount, 0);
   });
 
   it("keeps the final observer when a cached publication switches tabs reentrantly", async (t) => {
@@ -281,7 +278,7 @@ describe("cached text editor navigation across tabs", () => {
         "cursor tracking after a reentrant cached activation",
       );
       assert.equal(main.builtinEditorAdapter.activeObserver, observer);
-      assert.ok(main.headers[0].children[0].currentCount === 0);
+      assert.equal(main.headers[0].children[0].currentCount, 0);
       assert.equal(main.headers[1].children[0].currentCount, 1);
     } finally {
       subscription.dispose();

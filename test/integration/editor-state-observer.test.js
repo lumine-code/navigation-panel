@@ -100,21 +100,18 @@ describe("text editor outline state publications", () => {
     const paths = observer.headerPaths;
     editor.setCursorBufferPosition([2, 0], { autoscroll: false });
     await Promise.resolve();
-    assert.deepEqual(
-      publish.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(publish), [
       [
-        [
-          null,
-          {
-            scrollBoundary: null,
-            stateChanges: [
-              { path: [0], currentCount: 0, stackCount: 1 },
-              { path: [0, 0], currentCount: 1, stackCount: 1 },
-            ],
-          },
-        ],
+        null,
+        {
+          scrollBoundary: null,
+          stateChanges: [
+            { path: [0], currentCount: 0, stackCount: 1 },
+            { path: [0, 0], currentCount: 1, stackCount: 1 },
+          ],
+        },
       ],
-    );
+    ]);
     assert.equal(observer.headers, tree);
     assert.equal(observer.headerPaths, paths);
     assert.equal(scan.mock.callCount(), 0);
@@ -154,7 +151,7 @@ describe("text editor outline state publications", () => {
     assert.ok(reads < 16);
     reads = 0;
     assert.equal(observer.handleVisibleChange(), false);
-    assert.ok(reads === 0);
+    assert.equal(reads, 0);
     assert.equal(publish.mock.callCount(), 1);
   });
 
@@ -196,7 +193,7 @@ describe("text editor outline state publications", () => {
     assert.equal(publish.mock.callCount(), 0);
     assert.equal(observer.headers[0].stackCount, 1);
     assert.equal(observer.headers[0].children[0].currentCount, 1);
-    assert.ok(observer.headers[1].currentCount === 0);
+    assert.equal(observer.headers[1].currentCount, 0);
   });
 
   it("coalesces a thousand cursor additions and removals with exact shared ancestor counts", async () => {
@@ -222,10 +219,10 @@ describe("text editor outline state publications", () => {
     ]);
     await Promise.resolve();
     assert.equal(publish.mock.callCount(), 1);
-    assert.ok(observer.headers[0].currentCount === 0);
+    assert.equal(observer.headers[0].currentCount, 0);
     assert.equal(observer.headers[0].stackCount, 1);
     assert.equal(observer.headers[0].children[0].currentCount, 1);
-    assert.ok(observer.headers[1].currentCount === 0);
+    assert.equal(observer.headers[1].currentCount, 0);
     assert.equal(scan.mock.callCount(), 0);
   });
 
@@ -239,25 +236,22 @@ describe("text editor outline state publications", () => {
     scrollTop.mock.mockImplementation(() => 120);
     assert.equal(observer.handleVisibleChange(), true);
     await Promise.resolve();
-    assert.deepEqual(
-      publish.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(publish), [
       [
-        [
-          null,
-          {
-            scrollBoundary: null,
-            scrollDirection: 120,
-            stateChanges: [
-              { path: [0], currentCount: 0, stackCount: 0, visibility: 0 },
-              { path: [1], currentCount: 1, stackCount: 1, visibility: 1 },
-              { path: [0, 0], visibility: 0 },
-            ],
-          },
-        ],
+        null,
+        {
+          scrollBoundary: null,
+          scrollDirection: 120,
+          stateChanges: [
+            { path: [0], currentCount: 0, stackCount: 0, visibility: 0 },
+            { path: [1], currentCount: 1, stackCount: 1, visibility: 1 },
+            { path: [0, 0], visibility: 0 },
+          ],
+        },
       ],
-    );
+    ]);
     assert.equal(observer.cursorEmitPending, false);
-    assert.ok(observer.pendingCursorChanges.size === 0);
+    assert.equal(observer.pendingCursorChanges.size, 0);
     assert.equal(scan.mock.callCount(), 0);
   });
 
@@ -269,23 +263,20 @@ describe("text editor outline state publications", () => {
     );
     scrollTop.mock.mockImplementation(() => 120);
     observer.handleVisibleChange();
-    assert.deepEqual(
-      publish.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(publish), [
       [
-        [
-          null,
-          {
-            scrollBoundary: null,
-            scrollDirection: 120,
-            visibilityChanges: [
-              { path: [0], visibility: 0 },
-              { path: [0, 0], visibility: 0 },
-              { path: [1], visibility: 1 },
-            ],
-          },
-        ],
+        null,
+        {
+          scrollBoundary: null,
+          scrollDirection: 120,
+          visibilityChanges: [
+            { path: [0], visibility: 0 },
+            { path: [0, 0], visibility: 0 },
+            { path: [1], visibility: 1 },
+          ],
+        },
       ],
-    );
+    ]);
   });
 
   it("updates visibility after geometry changes without rescanning at a fixed scroll top", async () => {
@@ -296,19 +287,16 @@ describe("text editor outline state publications", () => {
     );
     observer.editorView.emitter.emit("did-change-scroll-geometry");
     await conditionPromise(() => publish.mock.callCount() > 0);
-    assert.deepEqual(
-      publish.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(publish), [
       [
-        [
-          null,
-          {
-            scrollBoundary: null,
-            scrollDirection: 0,
-            visibilityChanges: [{ path: [1], visibility: 1 }],
-          },
-        ],
+        null,
+        {
+          scrollBoundary: null,
+          scrollDirection: 0,
+          visibilityChanges: [{ path: [1], visibility: 1 }],
+        },
       ],
-    );
+    ]);
     assert.equal(scan.mock.callCount(), 0);
   });
 
@@ -345,10 +333,9 @@ describe("text editor outline state publications", () => {
     assert.ok(publish.mock.calls.at(-1).arguments[1].stateChanges.length > 0);
     publish.mock.resetCalls();
     await adapter.navigateTo(editor, observer.headers[1], { focus: false });
-    assert.deepEqual(
-      publish.mock.calls.map((call) => call.arguments),
-      [[null, { scrollBoundary: null, stateChanges: [] }]],
-    );
+    assert.deepEqual(globalThis.callArgs(publish), [
+      [null, { scrollBoundary: null, stateChanges: [] }],
+    ]);
     assert.equal(scan.mock.callCount(), 0);
     assert.equal(viewport.mock.callCount(), 0);
   });
@@ -363,7 +350,7 @@ describe("text editor outline state publications", () => {
       instant: true,
       scrollBoundary: null,
     });
-    assert.ok(observer.pendingCursorChanges.size === 0);
+    assert.equal(observer.pendingCursorChanges.size, 0);
   });
 
   it("retains final counts after an earlier listener moves a cursor reentrantly", async () => {
@@ -383,9 +370,9 @@ describe("text editor outline state publications", () => {
       assert.equal(publish.mock.callCount(), 1);
       assert.equal(publish.mock.calls.at(-1).arguments[0], null);
       assert.equal(cursor.navigationItems[0], observer.headers[1]);
-      assert.ok(observer.headers[0].currentCount === 0);
-      assert.ok(observer.headers[0].stackCount === 0);
-      assert.ok(observer.headers[0].children[0].currentCount === 0);
+      assert.equal(observer.headers[0].currentCount, 0);
+      assert.equal(observer.headers[0].stackCount, 0);
+      assert.equal(observer.headers[0].children[0].currentCount, 0);
       assert.equal(observer.headers[1].currentCount, 1);
       assert.equal(observer.headers[1].stackCount, 1);
     } finally {
@@ -462,7 +449,7 @@ describe("text editor outline state publications", () => {
     await Promise.resolve();
     observer.handleVisibleChange();
     assert.equal(publish.mock.callCount(), 0);
-    assert.ok(observer.pendingCursorChanges.size === 0);
+    assert.equal(observer.pendingCursorChanges.size, 0);
     assert.equal(scan.mock.callCount(), 0);
   });
 });

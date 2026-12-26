@@ -134,9 +134,9 @@ describe("cached text editor outline snapshots", () => {
     scan.mock.resetCalls();
     await observe();
     const headers = publish.mock.calls.at(-1).arguments[0];
-    assert.ok(headers[0].currentCount === 0);
-    assert.ok(headers[0].stackCount === 0);
-    assert.ok(headers[0].visibility === 0);
+    assert.equal(headers[0].currentCount, 0);
+    assert.equal(headers[0].stackCount, 0);
+    assert.equal(headers[0].visibility, 0);
     assert.equal(headers[1].currentCount, 1);
     assert.equal(headers[1].stackCount, 1);
     assert.equal(headers[1].visibility, 1);
@@ -165,7 +165,7 @@ describe("cached text editor outline snapshots", () => {
     await observe();
     assert.equal(scan.mock.callCount(), 0);
     assert.equal(markers.refresh.mock.callCount(), 0);
-    assert.ok((markers.getLayer(editor, 1)?.getMarkerCount() ?? 0) === 0);
+    assert.equal(markers.getLayer(editor, 1)?.getMarkerCount() ?? 0, 0);
   });
 
   it("invalidates an inactive editor snapshot after a real buffer edit", async () => {

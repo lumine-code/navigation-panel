@@ -205,6 +205,6 @@ describe("navigation-panel with split editors sharing a buffer", () => {
     assert.equal(publish.mock.callCount(), 0);
     assert.equal(main.editor, rightEditor);
     assert.equal(main.headers[1].children[0].currentCount, 1);
-    assert.ok(main.headers[0].children[0].currentCount === 0);
+    assert.equal(main.headers[0].children[0].currentCount, 0);
   });
 });
