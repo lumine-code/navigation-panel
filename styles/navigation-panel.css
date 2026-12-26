@@ -74,6 +74,11 @@
         background: var(--navigation-shader);
       }
 
+      &[role="treeitem"] {
+        padding-left: calc(var(--navigation-depth) * var(--navigation-indent));
+        background: var(--navigation-stack-background, transparent);
+      }
+
       .navigation-block {
         display: flex;
         align-items: center;

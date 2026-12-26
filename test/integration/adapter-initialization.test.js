@@ -112,6 +112,73 @@ describe("adapter outline initialization", () => {
     assert.ok(top <= scroller.clientHeight * 0.85 + 1, `${text} at ${top}`);
   }
 
+  it("keeps every active ancestor's background behind the entire windowed branch", async (t) => {
+    const outline = headers(0, true, "Node", 70);
+    outline[0].children[0].children.push({
+      id: "sibling",
+      text: "Sibling",
+      level: 3,
+      children: [],
+    });
+    outline[0].children.push({ id: "other", text: "Other", level: 2, children: [] });
+    const { publish } = attach(t, outline);
+    await settle();
+    assert.ok(tree.headerWindow);
+    const block = (index) => tree.headerWindow.block(index);
+    const row = (index) => block(index).closest(".navigation-tree");
+    const shades = (index) =>
+      getComputedStyle(row(index)).backgroundImage.match(/linear-gradient/g)?.length ?? 0;
+    const rows = [0, 1, 2, 3, 4, 5];
+    const mounted = rows.map(row);
+    const layout = () =>
+      rows.map((index) => {
+        const { left, right, height } = block(index).getBoundingClientRect();
+        return [left, right, height];
+      });
+    const initial = layout();
+    assert.deepEqual(rows.map(shades), [1, 2, 3, 2, 1, 0]);
+    const indent = initial[1][0] - initial[0][0];
+    assert.ok(indent > 0);
+    assert.equal(initial[2][0] - initial[0][0], 2 * indent);
+    assert.equal(new Set(initial.map(([, right]) => right)).size, 1);
+    assert.equal(new Set(mounted.map((item) => item.getBoundingClientRect().left)).size, 1);
+
+    publish(null, {
+      stateChanges: [
+        { path: [0], stackCount: 0 },
+        { path: [0, 0], stackCount: 0 },
+        { path: [0, 0, 0], stackCount: 0, currentCount: 0 },
+        { path: [1], stackCount: 1, currentCount: 1 },
+      ],
+    });
+    assert.deepEqual(rows.map(shades), [0, 0, 0, 0, 0, 1]);
+    assert.equal(shades(6), 1);
+    assert.deepEqual(rows.map(row), mounted);
+    assert.deepEqual(layout(), initial);
+    assert.equal(block(5).classList.contains("current"), true);
+  });
+
+  it("shades remounted descendants when the ancestor is outside the scroll window", async (t) => {
+    const group = headers(0, false, "Group", 1)[0];
+    group.children = headers(-1, false, "Topic", 1000).map((child) => ({ ...child, level: 2 }));
+    const { publish } = attach(t, [group]);
+    await settle();
+    const viewport = tree.headerWindow.viewport;
+    const row = (i) => viewport.mounted.get(i)?.element;
+    scroller.scrollTop = scroller.scrollHeight / 2;
+    viewport.update();
+    await waitForFrames(() => row(0) == null && viewport.mounted.size > 0);
+    const index = [...viewport.mounted.keys()][0];
+    const mounted = row(index);
+    assert.match(getComputedStyle(mounted).backgroundImage, /linear-gradient/);
+    publish(null, { stateChanges: [{ path: [0], stackCount: 0, currentCount: 0 }] });
+    assert.equal(getComputedStyle(mounted).backgroundImage, "none");
+    publish(null, { stateChanges: [{ path: [0], stackCount: 1, currentCount: 1 }] });
+    assert.match(getComputedStyle(mounted).backgroundImage, /linear-gradient/);
+    assert.equal(row(index), mounted);
+    assert.ok(viewport.mounted.size < 100);
+  });
+
   it("mounts a replacement outline at its current symbol without rendering the old location", async (t) => {
     attach(t, headers(30, false, "First", 1200));
     await settle();
