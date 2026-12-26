@@ -62,9 +62,7 @@ describe("header navigation", () => {
         const viewport = t.mock.method(
           editor,
           "getVisibleRowRange",
-          ((value) => () => {
-            return value;
-          })(tracing === "changed viewport" ? [0, 10] : [0, 50]),
+          globalThis.mockResult.value(tracing === "changed viewport" ? [0, 10] : [0, 50]),
         );
         const scrollTop = t.mock.method(observer.editorView, "getScrollTop", () => 0);
         if (tracing === "disabled") {
@@ -76,11 +74,7 @@ describe("header navigation", () => {
         const publish = t.mock.method(main, "updateAdapterHeaders");
         tree.focusHeaderList();
         if (tracing === "changed viewport") {
-          viewport.mock.mockImplementation(
-            ((value) => () => {
-              return value;
-            })([40, 50]),
-          );
+          viewport.mock.mockImplementation(globalThis.mockResult.value([40, 50]));
           scrollTop.mock.mockImplementation(() => 1000);
         }
 
@@ -124,11 +118,7 @@ describe("header navigation", () => {
         assert.equal(tree.element.querySelectorAll(".navigation-block.current").length, 1);
         assert.equal(tree.element.querySelectorAll(".navigation-tree.stack").length, 2);
         if (tracing === "changed viewport") {
-          viewport.mock.mockImplementation(
-            ((value) => () => {
-              return value;
-            })([0, 10]),
-          );
+          viewport.mock.mockImplementation(globalThis.mockResult.value([0, 10]));
           scrollTop.mock.mockImplementation(() => 950);
           observer.handleVisibleChange();
           assert.equal(publish.mock.calls.at(-1).arguments[1].scrollDirection, -50);

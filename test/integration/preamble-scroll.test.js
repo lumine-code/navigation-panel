@@ -14,13 +14,7 @@ describe("editor outline tracking before the first header", () => {
     editor.setText([...Array(200).fill(""), "//$// First", "//$// Second"].join("\n"));
     editor.setCursorBufferPosition([0, 0], { autoscroll: false });
     await editor.getBuffer().getLanguageMode().ready;
-    viewport = t.mock.method(
-      editor,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 10]),
-    );
+    viewport = t.mock.method(editor, "getVisibleRowRange", globalThis.mockResult.value([0, 10]));
     scrollTop = t.mock.method(lumine.views.getView(editor), "getScrollTop", () => 0);
     tracing = true;
     publish = t.mock.fn();
@@ -41,11 +35,7 @@ describe("editor outline tracking before the first header", () => {
   it("keeps publishing the start boundary while scrolling with no visible-state changes", () => {
     assert.equal(observer.scrollBoundary, "start");
     observer.handleVisibleChange();
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([30, 40]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([30, 40]));
     scrollTop.mock.mockImplementation(() => 600);
     observer.handleVisibleChange();
 
@@ -71,21 +61,13 @@ describe("editor outline tracking before the first header", () => {
   });
 
   it("clears the boundary as soon as the first header enters the viewport", () => {
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([190, 200]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([190, 200]));
     observer.handleVisibleChange();
 
     assert.equal(publish.mock.calls.at(-1).arguments[1].scrollBoundary, null);
     assert.equal(observer.headers[0].visibility, 1);
 
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([80, 90]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([80, 90]));
     observer.handleVisibleChange();
     assert.equal(publish.mock.calls.at(-1).arguments[1].scrollBoundary, "start");
   });

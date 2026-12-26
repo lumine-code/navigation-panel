@@ -92,9 +92,7 @@ describe("navigation-panel item actions", () => {
       const navigate = t.mock.method(
         list,
         callback,
-        ((value) => () => {
-          return value;
-        })(new Promise((resolve) => (finish = resolve))),
+        globalThis.mockResult.value(new Promise((resolve) => (finish = resolve))),
       );
       await list.selectListHost.show();
       await list.selectList.setItems([header]);

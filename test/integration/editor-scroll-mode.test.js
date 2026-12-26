@@ -50,13 +50,7 @@ describe("editor section navigation scrolling", () => {
     globalThis.attachToDOM(workspace.getElement());
     await workspace.open(editor);
     const gate = Promise.withResolvers();
-    const open = t.mock.method(
-      workspace,
-      "open",
-      ((value) => () => {
-        return value;
-      })(gate.promise),
-    );
+    const open = t.mock.method(workspace, "open", globalThis.mockResult.value(gate.promise));
     const focus = t.mock.method(lumine.views.getView(editor), "focus", () => {});
     const navigation = adapter.navigateTo(editor, { startPoint: { row: 1 } });
     try {
@@ -80,13 +74,7 @@ describe("editor section navigation scrolling", () => {
     const pane = workspace.paneForItem(editor);
     const other = pane.splitRight({ activate: false });
     const gate = Promise.withResolvers();
-    const open = t.mock.method(
-      workspace,
-      "open",
-      ((value) => () => {
-        return value;
-      })(gate.promise),
-    );
+    const open = t.mock.method(workspace, "open", globalThis.mockResult.value(gate.promise));
     const positionBeforeNavigation = editor.getCursorBufferPosition().toArray();
     const navigation = adapter.navigateTo(editor, { startPoint: { row: 2 } });
     try {
@@ -105,13 +93,7 @@ describe("editor section navigation scrolling", () => {
     const workspace = lumine.workspace;
     await workspace.open(editor);
     const gate = Promise.withResolvers();
-    const open = t.mock.method(
-      workspace,
-      "open",
-      ((value) => () => {
-        return value;
-      })(gate.promise),
-    );
+    const open = t.mock.method(workspace, "open", globalThis.mockResult.value(gate.promise));
     const positionBeforeNavigation = editor.getCursorBufferPosition().toArray();
     const navigation = adapter.navigateTo(editor, { startPoint: { row: 2 } });
     try {

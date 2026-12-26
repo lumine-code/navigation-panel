@@ -69,26 +69,14 @@ describe("cached text editor navigation across tabs", () => {
     grammar = lumine.grammars.grammarForScopeName("source.js");
     first = await lumine.workspace.open();
     first.setGrammar(grammar);
-    t.mock.method(
-      first,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 10]),
-    );
+    t.mock.method(first, "getVisibleRowRange", globalThis.mockResult.value([0, 10]));
     await setSource(first, source("A"), 1);
     main.open();
     tree = main.navigationTree;
     await waitForItem(first);
     second = await lumine.workspace.open();
     second.setGrammar(grammar);
-    t.mock.method(
-      second,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([40, 50]),
-    );
+    t.mock.method(second, "getVisibleRowRange", globalThis.mockResult.value([40, 50]));
     await setSource(second, source("B"), 41);
     await waitForItem(second);
   });
@@ -102,11 +90,7 @@ describe("cached text editor navigation across tabs", () => {
   it("returns to unchanged tabs without rescanning and reconciles live cursor and viewport state", async (t) => {
     const calls = work(t);
     first.setCursorBufferPosition([41, 0], { autoscroll: false });
-    first.getVisibleRowRange.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([40, 50]),
-    );
+    first.getVisibleRowRange.mock.mockImplementation(globalThis.mockResult.value([40, 50]));
     for (const editor of [first, second, first]) await activate(editor);
 
     assert.equal(calls.scan.mock.callCount(), 0);
@@ -145,13 +129,7 @@ describe("cached text editor navigation across tabs", () => {
       splitDirection: "right",
     });
     const split = copied.pane.getActiveItem();
-    t.mock.method(
-      split,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([40, 50]),
-    );
+    t.mock.method(split, "getVisibleRowRange", globalThis.mockResult.value([40, 50]));
     split.setCursorBufferPosition([41, 0], { autoscroll: false });
     await waitForItem(split);
     const calls = work(t);
@@ -199,13 +177,7 @@ describe("cached text editor navigation across tabs", () => {
       splitDirection: "right",
     });
     const split = copied.pane.getActiveItem();
-    t.mock.method(
-      split,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 10]),
-    );
+    t.mock.method(split, "getVisibleRowRange", globalThis.mockResult.value([0, 10]));
     await waitForItem(split);
     const calls = work(t);
     const headers = main.headers;

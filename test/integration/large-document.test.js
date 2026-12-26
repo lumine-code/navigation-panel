@@ -25,20 +25,10 @@ describe("bounded document outlines", () => {
     const wrapped = { length: source.length, lineCount: source.lineCount, slice: read };
     for (const name of ["reader", "lineStart", "positionAt", "charCodeAt", "subtext"])
       wrapped[name] = source[name].bind(source);
-    t.mock.method(
-      buffer,
-      "getTextSnapshot",
-      ((value) => () => {
-        return value;
-      })(wrapped),
-    );
-    t.mock.method(
-      editor,
-      "getText",
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })("whole document read"),
-    );
+    t.mock.method(buffer, "getTextSnapshot", () => wrapped);
+    t.mock.method(editor, "getText", () => {
+      throw new Error("whole document read");
+    });
     return read;
   }
 

@@ -51,13 +51,7 @@ describe("navigation-panel with split editors sharing a buffer", () => {
       ].join("\n"),
     );
     leftEditor.setCursorBufferPosition([1, 0]);
-    t.mock.method(
-      leftEditor,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 10]),
-    );
+    t.mock.method(leftEditor, "getVisibleRowRange", globalThis.mockResult.value([0, 10]));
     await leftEditor.getBuffer().getLanguageMode().ready;
     await waitForFrames(() => main.editor === leftEditor && main.headers?.length === 2);
 
@@ -72,13 +66,7 @@ describe("navigation-panel with split editors sharing a buffer", () => {
     assert.notEqual(rightEditor, leftEditor);
     assert.equal(rightEditor.getBuffer(), leftEditor.getBuffer());
     rightEditor.setCursorBufferPosition([41, 0]);
-    t.mock.method(
-      rightEditor,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([40, 50]),
-    );
+    t.mock.method(rightEditor, "getVisibleRowRange", globalThis.mockResult.value([40, 50]));
     main.open();
     tree = main.navigationTree;
     await expectPanelFor(rightEditor, "Second");
@@ -103,16 +91,8 @@ describe("navigation-panel with split editors sharing a buffer", () => {
 
   it("replaces visibility from a scrolled split when the next viewport matches the previous render", async (t) => {
     leftEditor.setCursorBufferPosition([41, 0]);
-    leftEditor.getVisibleRowRange.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([40, 50]),
-    );
-    rightEditor.getVisibleRowRange.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([0, 10]),
-    );
+    leftEditor.getVisibleRowRange.mock.mockImplementation(globalThis.mockResult.value([40, 50]));
+    rightEditor.getVisibleRowRange.mock.mockImplementation(globalThis.mockResult.value([0, 10]));
     main.builtinEditorAdapter.activeObserver.handleVisibleChange();
     await waitForFrames(
       () => headerTexts(".navigation-block.visible").join() === "First,First child",
@@ -144,11 +124,7 @@ describe("navigation-panel with split editors sharing a buffer", () => {
   });
 
   it("preserves viewport tracing when a cursor change redraws the same split", async (t) => {
-    rightEditor.getVisibleRowRange.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([0, 10]),
-    );
+    rightEditor.getVisibleRowRange.mock.mockImplementation(globalThis.mockResult.value([0, 10]));
     main.builtinEditorAdapter.activeObserver.handleVisibleChange();
     await waitForFrames(
       () => headerTexts(".navigation-block.visible").join() === "First,First child",
@@ -193,11 +169,7 @@ describe("navigation-panel with split editors sharing a buffer", () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const publish = t.mock.method(main, "updateAdapterHeaders");
     leftEditor.setCursorBufferPosition([0, 0]);
-    leftEditor.getVisibleRowRange.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([60, 70]),
-    );
+    leftEditor.getVisibleRowRange.mock.mockImplementation(globalThis.mockResult.value([60, 70]));
     lumine.views.getView(leftEditor).setScrollTop(300);
     t.mock.timers.tick(100);
     await flushMicrotasks();

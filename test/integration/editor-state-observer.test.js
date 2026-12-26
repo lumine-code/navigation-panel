@@ -48,13 +48,7 @@ describe("text editor outline state publications", () => {
     editor.setText(Array(2002).fill("// body").join("\n"));
     editor.setCursorBufferPosition([0, 0], { autoscroll: false });
     await stoppedChanging;
-    viewport = t.mock.method(
-      editor,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 3]),
-    );
+    viewport = t.mock.method(editor, "getVisibleRowRange", globalThis.mockResult.value([0, 3]));
     scrollTop = t.mock.method(lumine.views.getView(editor), "getScrollTop", () => 0);
     tracing = true;
     publish = t.mock.fn();
@@ -122,9 +116,7 @@ describe("text editor outline state publications", () => {
 
   it("locates cursors in ordered sibling groups without walking the outline on each move", async () => {
     scan.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })(
+      globalThis.mockResult.value(
         Array.from({ length: 2000 }, (_, row) => ({
           text: String(row),
           startPoint: { row, column: 0 },
@@ -161,9 +153,7 @@ describe("text editor outline state publications", () => {
       [0, 6, 2, 9],
     ]) {
       scan.mock.mockImplementation(
-        ((value) => () => {
-          return value;
-        })(
+        globalThis.mockResult.value(
           rows.map((row) => ({
             text: String(row),
             startPoint: { row, column: 0 },
@@ -228,11 +218,7 @@ describe("text editor outline state publications", () => {
 
   it("merges a pending cursor publication into synchronous viewport changes", async () => {
     editor.setCursorBufferPosition([6, 0], { autoscroll: false });
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([6, 9]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([6, 9]));
     scrollTop.mock.mockImplementation(() => 120);
     assert.equal(observer.handleVisibleChange(), true);
     await Promise.resolve();
@@ -256,11 +242,7 @@ describe("text editor outline state publications", () => {
   });
 
   it("uses the initial viewport baseline for the first scroll direction", () => {
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([6, 9]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([6, 9]));
     scrollTop.mock.mockImplementation(() => 120);
     observer.handleVisibleChange();
     assert.deepEqual(globalThis.callArgs(publish), [
@@ -280,11 +262,7 @@ describe("text editor outline state publications", () => {
   });
 
   it("updates visibility after geometry changes without rescanning at a fixed scroll top", async () => {
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([0, 9]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([0, 9]));
     observer.editorView.emitter.emit("did-change-scroll-geometry");
     await conditionPromise(() => publish.mock.callCount() > 0);
     assert.deepEqual(globalThis.callArgs(publish), [

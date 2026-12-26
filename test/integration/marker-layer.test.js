@@ -174,9 +174,7 @@ describe("navigation-panel marker layer", () => {
         t.mock.method(
           sibling,
           "screenPositionForBufferPosition",
-          ((value) => () => {
-            return value;
-          })({ row: 2 }),
+          globalThis.mockResult.value({ row: 2 }),
         );
         observeMarkers.mock.mockImplementation((_editor, publish) => {
           publish(headers);
@@ -199,10 +197,10 @@ describe("navigation-panel marker layer", () => {
       const releaseFirst = t.mock.fn();
       const releaseSecond = t.mock.fn();
       observeMarkers.mock.mockImplementation(
-        (
-          (values) => () =>
-            values.shift()
-        )([new Disposable(releaseFirst), new Disposable(releaseSecond)]),
+        globalThis.mockResult.sequence([
+          new Disposable(releaseFirst),
+          new Disposable(releaseSecond),
+        ]),
       );
       const first = createLayer(t, editor);
       const stale = observeMarkers.mock.calls.at(-1).arguments[1];
@@ -246,10 +244,10 @@ describe("navigation-panel marker layer", () => {
       const release = t.mock.fn();
       let publishSibling;
       observeMarkers.mock.mockImplementation(
-        (
-          (values) => () =>
-            values.shift()
-        )([new Disposable(() => publishSibling(headers)), new Disposable(release)]),
+        globalThis.mockResult.sequence([
+          new Disposable(() => publishSibling(headers)),
+          new Disposable(release),
+        ]),
       );
       const layer = createLayer(t, editor);
       const publish = observeMarkers.mock.calls.at(-1).arguments[1];

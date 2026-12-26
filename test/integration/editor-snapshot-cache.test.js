@@ -60,13 +60,7 @@ describe("cached text editor outline snapshots", () => {
     );
     grammar = { scopeName: "source.js" };
     t.mock.method(editor, "getGrammar", () => grammar);
-    viewport = t.mock.method(
-      editor,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 3]),
-    );
+    viewport = t.mock.method(editor, "getVisibleRowRange", globalThis.mockResult.value([0, 3]));
     scrollTop = t.mock.method(lumine.views.getView(editor), "getScrollTop", () => 0);
     tracing = true;
     publish = t.mock.fn();
@@ -124,11 +118,7 @@ describe("cached text editor outline snapshots", () => {
     const { lease } = await observe();
     lease.dispose();
     editor.setCursorBufferPosition([6, 0], { autoscroll: false });
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([6, 9]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([6, 9]));
     scrollTop.mock.mockImplementation(() => 500);
     publish.mock.resetCalls();
     scan.mock.resetCalls();
@@ -252,13 +242,7 @@ describe("cached text editor outline snapshots", () => {
     const sibling = editor.copy();
     extras.push(sibling);
     t.mock.method(sibling, "getGrammar", () => grammar);
-    t.mock.method(
-      sibling,
-      "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 1]),
-    );
+    t.mock.method(sibling, "getVisibleRowRange", globalThis.mockResult.value([0, 1]));
     ({ lease } = await observe(sibling));
     const icons = "navigation-panel.sofistik.icons";
     const initial = lumine.config.get(icons);
@@ -298,11 +282,9 @@ describe("cached text editor outline snapshots", () => {
   });
 
   it("does not cache a failed scan", async () => {
-    scan.mock.mockImplementation(
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })("Failed scan"),
-    );
+    scan.mock.mockImplementation(() => {
+      throw new Error("Failed scan");
+    });
     const { lease } = await observe();
     assert.ok(!adapter.outlines.forEditor(editor).cache);
     assert.equal(publish.mock.callCount(), 0);

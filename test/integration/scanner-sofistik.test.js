@@ -34,13 +34,9 @@ describe("SOFiSTiK heading scans", () => {
     editor.setText(lines.join("\n"));
     const find = t.mock.method(editor.getBuffer(), "findAllInRange");
     const scan = t.mock.method(editor, "scanInBufferRange");
-    t.mock.method(
-      editor,
-      "scan",
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })("A full synchronous scan blocks input"),
-    );
+    t.mock.method(editor, "scan", () => {
+      throw new Error("A full synchronous scan blocks input");
+    });
 
     const headers = flatten(await new ScannerSofistik(editor.getBuffer()).getHeaders());
 
@@ -101,13 +97,9 @@ describe("SOFiSTiK heading scans", () => {
     editor.setText("!+!chapter First\r\n  -PROG aqua\r\nHEAD Title\r\n!-!chapter Last");
     const buffer = editor.getBuffer();
     const snapshot = t.mock.method(buffer, "getTextSnapshot");
-    t.mock.method(
-      buffer,
-      "lineForRow",
-      ((value) => () => {
-        throw typeof value === "string" ? new Error(value) : value;
-      })("A scan must only read the captured snapshot"),
-    );
+    t.mock.method(buffer, "lineForRow", () => {
+      throw new Error("A scan must only read the captured snapshot");
+    });
     const headers = flatten(await new ScannerSofistik(buffer).getHeaders());
     assert.equal(snapshot.mock.callCount(), 1);
     assert.deepEqual(

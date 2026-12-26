@@ -153,25 +153,19 @@ describe("built-in editor tracking work", () => {
     const viewport = t.mock.method(
       editor,
       "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 5]),
+      globalThis.mockResult.value([0, 5]),
     );
-    const scroll = t.mock.method(observer.editorView, "getScrollTop", () => 0);
+    const scrollBefore = observer.editorView.getScrollTop();
     observer.handleVisibleChange();
     const work = watchWork(t);
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([0, 50]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([0, 50]));
     observer.editorView.emitter.emit("did-change-scroll-geometry");
     await conditionPromise(
       () => main.headers[1].children[0].visibility === 1,
       "resized editor visibility",
     );
 
-    assert.equal(scroll(), 0);
+    assert.equal(observer.editorView.getScrollTop(), scrollBefore);
     assert.equal(work.publish.mock.callCount(), 1);
     expectStateOnly(work);
   });
@@ -180,19 +174,13 @@ describe("built-in editor tracking work", () => {
     const viewport = t.mock.method(
       editor,
       "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 5]),
+      globalThis.mockResult.value([0, 5]),
     );
     const scroll = t.mock.method(observer.editorView, "getScrollTop", () => 0);
     observer.handleVisibleChange();
     const work = watchWork(t);
     const refresh = t.mock.method(observer, "handleVisibleChange");
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([40, 50]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([40, 50]));
     scroll.mock.mockImplementation(() => 1000);
     observer.editorView.emitter.emit("did-change-scroll-top");
     await conditionPromise(
@@ -218,19 +206,13 @@ describe("built-in editor tracking work", () => {
     const viewport = t.mock.method(
       editor,
       "getVisibleRowRange",
-      ((value) => () => {
-        return value;
-      })([0, 5]),
+      globalThis.mockResult.value([0, 5]),
     );
     t.mock.method(observer.editorView, "getScrollTop", () => 0);
     observer.handleVisibleChange();
     const work = watchWork(t);
     editor.setCursorBufferPosition([41, 0], { autoscroll: false });
-    viewport.mock.mockImplementation(
-      ((value) => () => {
-        return value;
-      })([40, 50]),
-    );
+    viewport.mock.mockImplementation(globalThis.mockResult.value([40, 50]));
     observer.handleVisibleChange();
     await flushMicrotasks();
 

@@ -508,11 +508,7 @@ describe("navigation-panel", () => {
       const { EditorHeaderObserver } = require("../../lib/editor-adapter");
       const observer = Object.create(EditorHeaderObserver.prototype);
       observer.editor = {
-        getVisibleRowRange: t.mock.fn(
-          ((value) => () => {
-            return value;
-          })([10, 20]),
-        ),
+        getVisibleRowRange: t.mock.fn(globalThis.mockResult.value([10, 20])),
         bufferPositionForScreenPosition: t.mock.fn(([row]) => ({ row })),
       };
       observer.editorView = {
@@ -575,9 +571,7 @@ describe("navigation-panel", () => {
       assert.equal(observer.emit.mock.callCount(), 0);
 
       observer.editor.getVisibleRowRange.mock.mockImplementation(
-        ((value) => () => {
-          return value;
-        })([60, 70]),
+        globalThis.mockResult.value([60, 70]),
       );
       observer.editorView.getScrollTop.mock.mockImplementation(() => 600);
       assert.equal(observer.handleVisibleChange(), true);
@@ -654,20 +648,8 @@ describe("navigation-panel", () => {
       const tree = mainModule.getNavigationTree();
       const pane = { getActiveItem: () => tree };
       const container = { isVisible: () => true };
-      t.mock.method(
-        lumine.workspace,
-        "paneForItem",
-        ((value) => () => {
-          return value;
-        })(pane),
-      );
-      t.mock.method(
-        lumine.workspace,
-        "paneContainerForItem",
-        ((value) => () => {
-          return value;
-        })(container),
-      );
+      t.mock.method(lumine.workspace, "paneForItem", () => pane);
+      t.mock.method(lumine.workspace, "paneContainerForItem", () => container);
 
       assert.equal(mainModule.builtinEditorAdapter.traceVisible(), true);
 
@@ -675,13 +657,7 @@ describe("navigation-panel", () => {
       assert.equal(mainModule.builtinEditorAdapter.traceVisible(), false);
 
       container.isVisible.mock.mockImplementation(() => true);
-      t.mock.method(
-        pane,
-        "getActiveItem",
-        ((value) => () => {
-          return value;
-        })({}),
-      );
+      t.mock.method(pane, "getActiveItem", globalThis.mockResult.value({}));
       assert.equal(mainModule.builtinEditorAdapter.traceVisible(), false);
     });
 
@@ -1409,12 +1385,7 @@ describe("navigation-panel", () => {
       tree.animateScrollTo(500);
       const stale = window.requestAnimationFrame.mock.calls.at(-1).arguments[0];
       const destination = {
-        requestAnimationFrame: t.mock.fn(
-          (
-            (values) => () =>
-              values.shift()
-          )([1, 2]),
-        ),
+        requestAnimationFrame: t.mock.fn(globalThis.mockResult.sequence([1, 2])),
         cancelAnimationFrame: t.mock.fn(),
       };
       Object.defineProperty(tree.element, "ownerDocument", {
@@ -1443,13 +1414,7 @@ describe("navigation-panel", () => {
       const mainWindow = lumine.workspace.getMainWindow();
       let finishShow;
       const showing = new Promise((resolve) => (finishShow = resolve));
-      t.mock.method(
-        mainWindow,
-        "show",
-        ((value) => () => {
-          return value;
-        })(showing),
-      );
+      t.mock.method(mainWindow, "show", () => showing);
       const focus = t.mock.method(mainWindow, "focus", async () => {});
 
       const toggling = mainModule.toggleFocus();
@@ -1466,13 +1431,7 @@ describe("navigation-panel", () => {
       t.mock.method(document, "hasFocus", () => false);
       const { promise, resolve } = Promise.withResolvers();
       const mainWindow = lumine.workspace.getMainWindow();
-      t.mock.method(
-        mainWindow,
-        "show",
-        ((value) => () => {
-          return value;
-        })(promise),
-      );
+      t.mock.method(mainWindow, "show", globalThis.mockResult.value(promise));
       const focus = t.mock.method(mainWindow, "focus", async () => {});
       const showing = lumine.commands.dispatch(workspaceElement, "navigation-panel:toggle-focus");
       try {
