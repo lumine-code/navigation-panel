@@ -36,8 +36,8 @@ describe("adapter outline initialization", () => {
       await lumine.workspace.paneForItem(item)?.destroyItem(item, { force: true });
   });
 
-  function headers(current = -1, nested = false, prefix = "Section") {
-    return Array.from({ length: 90 }, (_, index) => ({
+  function headers(current = -1, nested = false, prefix = "Section", count = 90) {
+    return Array.from({ length: count }, (_, index) => ({
       id: `${prefix}-${index}`,
       text: `${prefix} ${index}`,
       level: 1,
@@ -105,9 +105,73 @@ describe("adapter outline initialization", () => {
     assert.equal(current?.textContent.trim(), text);
     assert.ok(scroller.scrollTop > 0);
     const top = current.offsetTop - scroller.scrollTop;
-    assert.ok(top >= scroller.clientHeight * 0.15 - 1);
-    assert.ok(top <= scroller.clientHeight * 0.85 + 1);
+    assert.ok(top >= scroller.clientHeight * 0.15 - 1, `${text} at ${top}`);
+    assert.ok(top <= scroller.clientHeight * 0.85 + 1, `${text} at ${top}`);
   }
+
+  it("mounts a replacement outline at its current symbol without rendering the old location", async (t) => {
+    attach(t, headers(30, false, "First", 1200));
+    await settle();
+    expectCurrentRevealed("First 30");
+    const mounted = [];
+    const observer = new MutationObserver((records) => {
+      for (const { addedNodes } of records) {
+        for (const node of addedNodes) {
+          const block = node.querySelector?.(".navigation-block");
+          if (block) mounted.push(Number(block.dataset.index));
+        }
+      }
+    });
+    observer.observe(scroller, { childList: true, subtree: true });
+    try {
+      attach(t, headers(1000, false, "Next", 1200));
+      await settle();
+      expectCurrentRevealed("Next 1000");
+      assert.ok(mounted.includes(1000));
+      assert.ok(mounted.every((index) => index > 900));
+      assert.equal(animate.mock.callCount(), 0);
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  it("tracks both viewport edges and falls back to the earliest cursor in a large outline", async (t) => {
+    const source = attach(t, headers(800, false, "Section", 1200), { loading: true });
+    await settle();
+    const publish = (changes, scrollDirection) =>
+      source.publish(null, { stateChanges: changes, scrollDirection });
+    publish(
+      [
+        { path: [900], visibility: 1 },
+        { path: [500], visibility: 1 },
+        { path: [200], currentCount: 1 },
+      ],
+      -1,
+    );
+    const expectInView = async (className, index) => {
+      await settle();
+      const block = scroller.querySelector(`.navigation-block.${className}`);
+      assert.equal(block?.textContent.trim(), `Section ${index}`);
+      const top = block.offsetTop - scroller.scrollTop;
+      assert.ok(
+        top >= 0 && top + block.offsetHeight <= scroller.clientHeight,
+        `Section ${index} at ${top}`,
+      );
+    };
+    await expectInView("visible", 500);
+    publish([], 1);
+    await expectInView("visible", 900);
+    publish(
+      [
+        { path: [500], visibility: 0 },
+        { path: [900], visibility: 0 },
+      ],
+      1,
+    );
+    await expectInView("current", 200);
+    publish([{ path: [200], currentCount: 0 }], -1);
+    await expectInView("current", 800);
+  });
 
   it("positions partial outlines immediately until loading ends, then follows later movement smoothly", async (t) => {
     const source = attach(t, [], { loading: true });

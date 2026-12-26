@@ -4,6 +4,7 @@ const etch = require("@lumine-code/etch");
 const itemViews = new WeakMap();
 
 function categoryIsVisible(item, states) {
+  if (!item.classList.length) return Boolean(states.standard);
   const category = ["info", "success", "warning", "error"].find((name) =>
     item.classList.includes(name),
   );

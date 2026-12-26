@@ -565,7 +565,7 @@ class NavigationTree {
       }
     }
 
-    if (this.visibility === 2 && this.headerWindow) {
+    if (this.headerWindow) {
       this.headerWindow.updateVisibility(items);
       this.scrollToCurrent();
       return null;
@@ -613,8 +613,8 @@ class NavigationTree {
       return this.scrollToOffset(0);
     }
     if (this.headerWindow) {
-      const target = this.headerWindow.follow();
-      return target ? this.scrollToElement(target) : this.cancelScrollAnimation();
+      const top = this.headerWindow.followTop();
+      return top == null ? this.cancelScrollAnimation() : this.followHeader(top);
     }
     let element;
     let elements = scroller.getElementsByClassName("navigation-block visible");
@@ -633,33 +633,36 @@ class NavigationTree {
     this.cancelScrollAnimation();
   }
 
-  scrollToElement(element) {
+  followOffset(elementTop) {
     let container = this.refs.navigationScroller;
     if (!container) {
       return;
     }
 
-    let elementTop = element.offsetTop;
     let containerHeight = container.clientHeight;
 
     let relativeTop = elementTop - container.scrollTop;
     let limitTop = containerHeight * 0.15;
     let limitBottom = containerHeight * 0.85;
 
-    if (relativeTop >= limitTop && relativeTop <= limitBottom) {
+    if (relativeTop < limitTop) return elementTop - limitTop;
+    if (relativeTop > limitBottom) return elementTop - limitBottom;
+  }
+
+  scrollToElement(element) {
+    if (!this.refs.navigationScroller) return;
+    return this.followHeader(element.offsetTop);
+  }
+
+  followHeader(elementTop) {
+    const targetScrollTop = this.followOffset(elementTop);
+    if (targetScrollTop == null) {
       // The target already sits in the comfortable band, so this update asks for
       // no movement at all. Stop an animation still running towards an earlier
       // target: it would carry the list away from the header we just accepted.
       this.cancelScrollAnimation();
       this.instant = false;
       return;
-    }
-
-    let targetScrollTop;
-    if (relativeTop < limitTop) {
-      targetScrollTop = elementTop - limitTop;
-    } else {
-      targetScrollTop = elementTop - limitBottom;
     }
 
     return this.scrollToOffset(targetScrollTop);

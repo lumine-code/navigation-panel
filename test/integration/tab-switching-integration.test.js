@@ -89,9 +89,17 @@ describe("cached text editor navigation across tabs", () => {
 
   it("returns to unchanged tabs without rescanning and reconciles live cursor and viewport state", async (t) => {
     const calls = work(t);
+    const ids = () => main.headers.flatMap((header) => [header.id, header.children[0].id]);
+    const secondIds = ids();
+    assert.equal(new Set(secondIds).size, 4);
     first.setCursorBufferPosition([41, 0], { autoscroll: false });
     first.getVisibleRowRange.mock.mockImplementation(globalThis.mockResult.value([40, 50]));
-    for (const editor of [first, second, first]) await activate(editor);
+    await activate(first);
+    const firstIds = ids();
+    await activate(second);
+    assert.deepEqual(ids(), secondIds);
+    await activate(first);
+    assert.deepEqual(ids(), firstIds);
 
     assert.equal(calls.scan.mock.callCount(), 0);
     assert.equal(calls.build.mock.callCount(), 3);
