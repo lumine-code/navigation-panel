@@ -6,6 +6,7 @@ const { NavigationItem, getNavigationItemView, categoryIsVisible } = require("./
 const FOLLOW_TIME_CONSTANT_MS = 120;
 const FOLLOW_COMPLETION_THRESHOLD = 0.5;
 const FOLLOW_MAX_ELAPSED_MS = 200;
+const LOADING_DELAY_MS = 200;
 
 const HeaderWindow = require("./header-window");
 
@@ -27,6 +28,7 @@ class NavigationTree {
     this.searches = null;
     this.instant = false;
     this.initializing = initializing;
+    this.loading = initializing && !headers?.length ? { headers } : null;
     this.sourceRevision = 0;
     this.skipScroll = 0;
     this.skipNextScroll = () => this.skipScroll++;
@@ -253,6 +255,14 @@ class NavigationTree {
     this.writeAfterUpdate();
     const navigationScroller = this.refs.navigationScroller;
     const stopFollowing = () => this.cancelPendingScroll();
+    // inert blocks native input. Programmatic clicks from commands still
+    // reach the capture phase before Etch replaces the previous rows.
+    const blockStaleClick = (event) => {
+      if (!this.rowsSuspended) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    navigationScroller.addEventListener("click", blockStaleClick, true);
     navigationScroller.addEventListener("wheel", stopFollowing, { passive: true });
     navigationScroller.addEventListener("pointerdown", stopFollowing, { passive: true });
     if (typeof lumine.scrollbars.createPageScroller === "function") {
@@ -266,6 +276,7 @@ class NavigationTree {
     }
     this.disposables.add(
       new Disposable(() => {
+        navigationScroller.removeEventListener("click", blockStaleClick, true);
         navigationScroller.removeEventListener("wheel", stopFollowing);
         navigationScroller.removeEventListener("pointerdown", stopFollowing);
       }),
@@ -285,6 +296,7 @@ class NavigationTree {
     this.destroyed = true;
     this.headerWindow?.dispose();
     this.clearScrollAnimationState();
+    clearTimeout(this.loading?.timer);
     clearTimeout(this.resetSelectedHeaderTimer);
     clearTimeout(this.searchUpdateTimer);
     this.disposables.dispose();
@@ -311,6 +323,8 @@ class NavigationTree {
   }
 
   writeAfterUpdate() {
+    const list = this.refs?.navigationScroller?.firstElementChild;
+    if (list) list.inert = !!this.loading?.timer;
     const body = this.refs?.windowBody;
     if (this.headerWindow && this.headerWindow.body !== body) {
       this.headerWindow.dispose();
@@ -360,9 +374,15 @@ class NavigationTree {
       </div>
     );
     let items = this.searches === null ? this.headers : this.searches;
-    if (this.initializing && !items?.length) {
+    if (this.loading && !this.headers?.length) {
       naviList = (
-        <div class="navigation-list dock-loading" attributes={{ role: "status" }}>
+        <div
+          class="navigation-list dock-loading"
+          attributes={{
+            role: "status",
+            ...(this.loading.ready ? { "data-loading-ready": "" } : {}),
+          }}
+        >
           <span class="dock-loading-icon" attributes={{ "aria-hidden": "true" }}>
             <span class="icon icon-milestone" />
           </span>
@@ -491,6 +511,10 @@ class NavigationTree {
   }
 
   update(headers, props) {
+    if (!headers?.length && props?.loading) return this.waitForOutline(headers);
+    if (headers !== this.headers) this.suspendRows();
+    clearTimeout(this.loading?.timer);
+    this.loading = null;
     this.headers = headers;
     this.filter(); // .searches
     if (props) {
@@ -528,17 +552,43 @@ class NavigationTree {
   beginInitialization(headers = this.headers) {
     this.resetSource();
     this.initializing = true;
-    if (headers !== this.headers) {
-      this.headers = headers;
-      this.filter();
-    }
-    if (!this.headers?.length) etch.update(this);
+    if (!headers?.length) this.waitForOutline(headers);
   }
 
   endInitialization() {
     this.initializing = false;
     this.instant = false;
-    if (!this.headers?.length) etch.update(this);
+    if (this.loading) this.update(this.loading.headers);
+  }
+
+  get rowsSuspended() {
+    return this.refs?.navigationScroller?.firstElementChild?.inert;
+  }
+
+  suspendRows() {
+    const list = this.refs.navigationScroller?.firstElementChild;
+    if (list && this.headers?.length) list.inert = true;
+  }
+
+  waitForOutline(headers) {
+    const loading = (this.loading ??= {});
+    loading.headers = headers;
+    if (!this.headers?.length) {
+      this.headers = headers;
+      this.filter();
+      return etch.update(this);
+    }
+    // Keep the last paint inert across short loads. A superseding document
+    // shares the same deadline, and a real publication cancels it immediately.
+    this.suspendRows();
+    loading.timer ??= setTimeout(() => {
+      loading.timer = null;
+      loading.ready = true;
+      this.headers = loading.headers;
+      this.filter();
+      etch.update(this);
+    }, LOADING_DELAY_MS);
+    return Promise.resolve();
   }
 
   updateState(items, props = {}) {
@@ -549,6 +599,7 @@ class NavigationTree {
   }
 
   updateVisibility(items, props = {}) {
+    if (this.loading) return null;
     if (Object.hasOwn(props, "scrollDirection")) {
       this.scrollDirection = props.scrollDirection;
     }
@@ -600,6 +651,7 @@ class NavigationTree {
   }
 
   scrollToCurrent() {
+    if (this.rowsSuspended) return;
     if (this.scrollNavigation?.active) return;
     if (this.skipScroll) {
       this.skipScroll -= 1;
@@ -769,6 +821,7 @@ class NavigationTree {
   }
 
   getSelectedHeaderBlock() {
+    if (this.rowsSuspended) return null;
     if (this.headerWindow) {
       const window = this.headerWindow;
       return window.block(
@@ -887,6 +940,7 @@ class NavigationTree {
   }
 
   selectAdjacentHeader(direction) {
+    if (this.rowsSuspended) return;
     if (this.headerWindow) return this.headerWindow.adjacent(direction);
     const blocks = this.getSelectableHeaderBlocks();
     if (!blocks.length) {
@@ -1102,7 +1156,7 @@ class NavigationTree {
   scheduleSearchUpdate() {
     clearTimeout(this.searchUpdateTimer);
     this.searchUpdateTimer = setTimeout(() => {
-      this.update(this.headers, { instant: true });
+      if (!this.loading) this.update(this.headers, { instant: true });
     }, 50);
   }
 
@@ -1133,6 +1187,7 @@ class NavigationTree {
   }
 
   copyHeaderText(target) {
+    if (this.rowsSuspended) return;
     const block = target && target.closest && target.closest(".navigation-block");
     if (!block) {
       return;

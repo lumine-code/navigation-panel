@@ -74,6 +74,7 @@ describe("adapter outline initialization", () => {
     };
     let publish;
     const stopped = t.mock.fn();
+    const navigateTo = t.mock.fn();
     leases.push(
       main.consumeNavigationAdapter({
         handlesItem: (candidate) => candidate === item,
@@ -82,14 +83,14 @@ describe("adapter outline initialization", () => {
           callback(initialHeaders, options);
           return new Disposable(stopped);
         },
-        navigateTo() {},
+        navigateTo,
       }),
     );
     items.push(item);
     const pane = lumine.workspace.getCenter().getActivePane();
     pane.addItem(item);
     pane.activateItem(item);
-    return { stopped, publish: (next, props) => publish(next, props) };
+    return { stopped, navigateTo, publish: (next, props) => publish(next, props) };
   }
 
   async function settle() {
@@ -171,6 +172,64 @@ describe("adapter outline initialization", () => {
     await expectInView("current", 200);
     publish([{ path: [200], currentCount: 0 }], -1);
     await expectInView("current", 800);
+  });
+
+  it("swaps a short document load directly and blocks the previous rows immediately", async (t) => {
+    const first = attach(t, headers(40));
+    await settle();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const old = scroller.querySelector(".navigation-block.current .navigation-text");
+    const next = attach(t, [], { loading: true });
+    old.click();
+    lumine.commands.dispatch(scroller, "navigation-panel:open-selected-header");
+    assert.equal(first.navigateTo.mock.callCount(), 0);
+    await settle();
+    assert.ok(scroller.contains(old));
+    assert.ok(old.closest("[inert]"));
+    assert.equal(scroller.querySelector(".dock-loading"), null);
+    assert.deepEqual(main.headers, []);
+
+    next.publish(headers(60, false, "Replacement"), { loading: false });
+    t.mock.timers.tick(250);
+    await settle();
+    expectCurrentRevealed("Replacement 60");
+    assert.equal(scroller.querySelector("[inert], .dock-loading"), null);
+    scroller.querySelector(".navigation-block.current .navigation-text").click();
+    assert.equal(next.navigateTo.mock.callCount(), 1);
+    assert.equal(first.navigateTo.mock.callCount(), 0);
+  });
+
+  it("keeps the previous outline while refreshing, then commits a final empty result", async (t) => {
+    const source = attach(t, headers(40));
+    await settle();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const row = scroller.querySelector(".navigation-block.current");
+    source.publish([], { loading: true });
+    await settle();
+    assert.ok(scroller.contains(row));
+    assert.ok(row.closest("[inert]"));
+    source.publish([], { loading: false });
+    await settle();
+    assert.equal(scroller.querySelector(".navigation-block, .dock-loading"), null);
+    assert.match(scroller.textContent, /No results/);
+  });
+
+  it("shows a slow load once and ignores superseded documents", async (t) => {
+    attach(t, headers(40));
+    await settle();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const cancelled = attach(t, [], { loading: true });
+    t.mock.timers.tick(150);
+    const active = attach(t, [], { loading: true });
+    t.mock.timers.tick(50);
+    await settle();
+    assert.ok(scroller.querySelector(".dock-loading[data-loading-ready]"));
+    assert.equal(scroller.querySelector(".navigation-block"), null);
+    cancelled.publish(headers(30, false, "Cancelled"), { loading: false });
+    active.publish(headers(60, false, "Active"), { loading: false });
+    await settle();
+    expectCurrentRevealed("Active 60");
+    assert.equal(scroller.querySelector(".dock-loading"), null);
   });
 
   it("positions partial outlines immediately until loading ends, then follows later movement smoothly", async (t) => {

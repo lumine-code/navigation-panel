@@ -168,13 +168,46 @@ describe("cached text editor navigation across tabs", () => {
   it("rescans an inactive document after its source changes", async (t) => {
     await setSource(first, source("Edited A"), 1);
     const calls = work(t);
-    await activate(first);
+    const old = tree.element.querySelector(".navigation-block.current .navigation-text");
+    const navigate = t.mock.method(main.builtinEditorAdapter, "navigateTo", () => {});
+    const pane = lumine.workspace.paneForItem(first);
+    pane.activateItem(first);
+    old.click();
+    assert.equal(navigate.mock.callCount(), 0);
+    assert.ok(old.closest("[inert]"));
+    await waitForItem(first);
+    assert.equal(tree.element.querySelector("[inert], .dock-loading"), null);
     assert.equal(calls.scan.mock.callCount(), 1);
     assert.equal(calls.build.mock.callCount(), 1);
     assert.equal(main.headers[0].text, "Edited A first");
     await activate(second);
     await activate(first);
     assert.equal(calls.scan.mock.callCount(), 1);
+  });
+
+  it("does not retarget an edited split until the replacement outline arrives", async (t) => {
+    await activate(first);
+    const pane = lumine.workspace.paneForItem(first);
+    const copied = await lumine.workspace.copyPaneItem(first, {
+      sourcePane: pane,
+      splitDirection: "right",
+    });
+    const split = copied.pane.getActiveItem();
+    try {
+      await waitForItem(split);
+      const old = tree.element.querySelector(".navigation-text");
+      const navigate = t.mock.method(main.builtinEditorAdapter, "navigateTo", () => {});
+      split.setText(source("Modified"));
+      pane.activate();
+      old.click();
+      assert.equal(navigate.mock.callCount(), 0);
+      assert.ok(old.closest("[inert]"));
+      await waitForItem(first);
+      assert.equal(main.headers[0].text, "Modified first");
+      assert.equal(tree.element.querySelector("[inert], .dock-loading"), null);
+    } finally {
+      split.destroy();
+    }
   });
 
   it("announces a changed split even when its cursor and visible state are identical", async (t) => {
