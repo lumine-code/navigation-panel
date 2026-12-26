@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { EditorAdapter } = require("../../lib/editor-adapter");
 
 describe("editor section navigation scrolling", () => {
@@ -37,10 +36,7 @@ describe("editor section navigation scrolling", () => {
     lumine.config.set("editor.scrollZone", [25]);
     await adapter.navigateTo(editor, { startPoint: { row: 2 } }, { addCursor: true });
     assert.ok(
-      ((items, expected) => items.some((item) => isDeepStrictEqual(item, expected)))(
-        editor.getCursorBufferPositions().map((point) => point.toArray()),
-        [2, 0],
-      ),
+      editor.getCursorBufferPositions().some(({ row, column }) => row === 2 && column === 0),
     );
     assert.deepEqual(scrollRequests.at(-1).options.mode, [0, 100]);
   });
