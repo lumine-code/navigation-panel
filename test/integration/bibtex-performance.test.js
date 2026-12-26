@@ -1,8 +1,10 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { TextBuffer } = require("lumine");
 
 describe("streaming BibTeX entries", () => {
   function scan(text, pieceSize) {
-    const { scanBibtexSource } = require("../lib/bibtex-lexer");
+    const { scanBibtexSource } = require("../../lib/bibtex-lexer");
     const buffer = new TextBuffer({ text });
     try {
       const source = buffer.getTextSnapshot();
@@ -42,7 +44,7 @@ describe("streaming BibTeX entries", () => {
       "@misc\v(last,)",
     ].join("\r\n");
     for (const size of [1, 7, 4096]) {
-      expect(scan(text, size).entries).toEqual([
+      assert.deepEqual(scan(text, size).entries, [
         ["book: first", 0, 13],
         ["misc: last", 7, 13],
       ]);
@@ -51,7 +53,7 @@ describe("streaming BibTeX entries", () => {
 
   it("shares one snapshot read across adjacent short directives", () => {
     const { entries, reads } = scan("@book{key, title={Text}}\n".repeat(100), 4096);
-    expect(entries.length).toBe(100);
-    expect(reads).toBe(1);
+    assert.equal(entries.length, 100);
+    assert.equal(reads, 1);
   });
 });

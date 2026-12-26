@@ -1,4 +1,7 @@
-const { EditorAdapter } = require("../lib/editor-adapter");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
+const { EditorAdapter } = require("../../lib/editor-adapter");
 
 describe("editor section navigation scrolling", () => {
   let editor, adapter, subscription, scrollRequests;
@@ -19,81 +22,107 @@ describe("editor section navigation scrolling", () => {
   it("uses the current shared zone for each visited section", async () => {
     lumine.config.set("editor.scrollZone", [10, 60]);
     await adapter.navigateTo(editor, { startPoint: { row: 1 } }, { focus: false });
-    expect(editor.getCursorBufferPosition().toArray()).toEqual([1, 0]);
-    expect(scrollRequests.map((request) => request.options.mode)).toEqual([[10, 60]]);
+    assert.deepEqual(editor.getCursorBufferPosition().toArray(), [1, 0]);
+    assert.deepEqual(
+      scrollRequests.map((request) => request.options.mode),
+      [[10, 60]],
+    );
 
     lumine.config.set("editor.scrollZone", [40]);
     await adapter.navigateTo(editor, { startPoint: { row: 2 } }, { focus: false });
-    expect(scrollRequests.at(-1).options.mode).toEqual([40, 40]);
+    assert.deepEqual(scrollRequests.at(-1).options.mode, [40, 40]);
   });
 
   it("keeps adding a cursor as a nearest reveal", async () => {
     lumine.config.set("editor.scrollZone", [25]);
     await adapter.navigateTo(editor, { startPoint: { row: 2 } }, { addCursor: true });
-    expect(editor.getCursorBufferPositions().map((point) => point.toArray())).toContain([2, 0]);
-    expect(scrollRequests.at(-1).options.mode).toEqual([0, 100]);
+    assert.ok(
+      ((items, expected) => items.some((item) => isDeepStrictEqual(item, expected)))(
+        editor.getCursorBufferPositions().map((point) => point.toArray()),
+        [2, 0],
+      ),
+    );
+    assert.deepEqual(scrollRequests.at(-1).options.mode, [0, 100]);
   });
 
-  it("keeps the newer scroll selection when the earlier focused open completes late", async () => {
+  it("keeps the newer scroll selection when the earlier focused open completes late", async (t) => {
     const workspace = lumine.workspace;
-    jasmine.attachToDOM(workspace.getElement());
+    globalThis.attachToDOM(workspace.getElement());
     await workspace.open(editor);
     const gate = Promise.withResolvers();
-    const open = spyOn(workspace, "open").and.returnValue(gate.promise);
-    const focus = spyOn(lumine.views.getView(editor), "focus");
+    const open = t.mock.method(
+      workspace,
+      "open",
+      ((value) => () => {
+        return value;
+      })(gate.promise),
+    );
+    const focus = t.mock.method(lumine.views.getView(editor), "focus", () => {});
     const navigation = adapter.navigateTo(editor, { startPoint: { row: 1 } });
     try {
-      const { pane, signal } = open.calls.mostRecent().args[1];
-      expect(pane).toBe(workspace.paneForItem(editor));
-      expect(signal.aborted).toBe(false);
+      const { pane, signal } = open.mock.calls.at(-1).arguments[1];
+      assert.equal(pane, workspace.paneForItem(editor));
+      assert.equal(signal.aborted, false);
       await adapter.navigateTo(editor, { startPoint: { row: 2 } }, { focus: false });
-      expect(signal.aborted).toBe(true);
+      assert.equal(signal.aborted, true);
     } finally {
       gate.resolve(editor);
       await navigation;
     }
 
-    expect(editor.getCursorBufferPosition().toArray()).toEqual([2, 0]);
-    expect(focus).not.toHaveBeenCalled();
+    assert.deepEqual(editor.getCursorBufferPosition().toArray(), [2, 0]);
+    assert.equal(focus.mock.callCount(), 0);
   });
 
-  it("cancels the focused open after another pane becomes active", async () => {
+  it("cancels the focused open after another pane becomes active", async (t) => {
     const workspace = lumine.workspace;
     await workspace.open(editor);
     const pane = workspace.paneForItem(editor);
     const other = pane.splitRight({ activate: false });
     const gate = Promise.withResolvers();
-    const open = spyOn(workspace, "open").and.returnValue(gate.promise);
+    const open = t.mock.method(
+      workspace,
+      "open",
+      ((value) => () => {
+        return value;
+      })(gate.promise),
+    );
     const positionBeforeNavigation = editor.getCursorBufferPosition().toArray();
     const navigation = adapter.navigateTo(editor, { startPoint: { row: 2 } });
     try {
-      expect(open.calls.mostRecent().args[1].signal.aborted).toBe(false);
+      assert.equal(open.mock.calls.at(-1).arguments[1].signal.aborted, false);
       other.activate();
-      expect(open.calls.mostRecent().args[1].signal.aborted).toBe(true);
+      assert.equal(open.mock.calls.at(-1).arguments[1].signal.aborted, true);
     } finally {
       gate.resolve(editor);
       await navigation;
     }
 
-    expect(editor.getCursorBufferPosition().toArray()).toEqual(positionBeforeNavigation);
+    assert.deepEqual(editor.getCursorBufferPosition().toArray(), positionBeforeNavigation);
   });
 
-  it("retires the focused open and retained actions when the adapter is destroyed", async () => {
+  it("retires the focused open and retained actions when the adapter is destroyed", async (t) => {
     const workspace = lumine.workspace;
     await workspace.open(editor);
     const gate = Promise.withResolvers();
-    const open = spyOn(workspace, "open").and.returnValue(gate.promise);
+    const open = t.mock.method(
+      workspace,
+      "open",
+      ((value) => () => {
+        return value;
+      })(gate.promise),
+    );
     const positionBeforeNavigation = editor.getCursorBufferPosition().toArray();
     const navigation = adapter.navigateTo(editor, { startPoint: { row: 2 } });
     try {
       adapter.destroy();
-      expect(open.calls.mostRecent().args[1].signal.aborted).toBe(true);
+      assert.equal(open.mock.calls.at(-1).arguments[1].signal.aborted, true);
       await adapter.navigateTo(editor, { startPoint: { row: 1 } }, { focus: false });
     } finally {
       gate.resolve(editor);
       await navigation;
     }
 
-    expect(editor.getCursorBufferPosition().toArray()).toEqual(positionBeforeNavigation);
+    assert.deepEqual(editor.getCursorBufferPosition().toArray(), positionBeforeNavigation);
   });
 });

@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
 function nextFrame() {
@@ -17,8 +19,8 @@ describe("header click at the bottom of an overflowing list", () => {
   let main, editor, tree, controller;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
-    main = (await lumine.packages.activatePackage(path.join(__dirname, ".."))).mainModule;
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
+    main = (await lumine.packages.activatePackage(path.join(__dirname, "../.."))).mainModule;
     lumine.config.set("navigation-panel.panel.textWrap", false);
     const grammar = await lumine.packages.activatePackage("language-javascript");
     await grammar.resourceLoadPromise;
@@ -62,9 +64,9 @@ describe("header click at the bottom of an overflowing list", () => {
         !controller.manager.writeRequest &&
         controller.manager.dirty.size === 0,
     );
-    expect(controller.publicGeometry?.canScrollHorizontally).toBeTrue();
-    expect(controller.publicGeometry?.canScrollVertically).toBeTrue();
-    expect(controller.publicGeometry?.scrollEndInset).toBeGreaterThan(0);
+    assert.equal(controller.publicGeometry?.canScrollHorizontally, true);
+    assert.equal(controller.publicGeometry?.canScrollVertically, true);
+    assert.ok(controller.publicGeometry?.scrollEndInset > 0);
     scroller.scrollTop = scroller.scrollHeight;
     scroller.scrollLeft = 60;
     for (let frame = 0; frame < 4; frame++) await nextFrame();
@@ -75,15 +77,15 @@ describe("header click at the bottom of an overflowing list", () => {
 
     for (let frame = 0; frame < 16; frame++) {
       await nextFrame();
-      expect(scroller.scrollTop).withContext(`vertical position in frame ${frame}`).toBe(endOffset);
-      expect(scroller.scrollLeft)
-        .withContext(`horizontal position in frame ${frame}`)
-        .toBe(horizontalOffset);
-      expect(lastHeader.getBoundingClientRect().bottom)
-        .withContext(`last header above horizontal rail in frame ${frame}`)
-        .toBeLessThanOrEqual(controller.horizontal.element.getBoundingClientRect().top + 0.5);
+      assert.equal(scroller.scrollTop, endOffset, `vertical position in frame ${frame}`);
+      assert.equal(scroller.scrollLeft, horizontalOffset, `horizontal position in frame ${frame}`);
+      assert.ok(
+        lastHeader.getBoundingClientRect().bottom <=
+          controller.horizontal.element.getBoundingClientRect().top + 0.5,
+        `last header above horizontal rail in frame ${frame}`,
+      );
     }
-    expect(editor.getCursorBufferPosition().row).toBe(79);
-    expect(lumine.views.getView(editor).contains(document.activeElement)).toBeTrue();
+    assert.equal(editor.getCursorBufferPosition().row, 79);
+    assert.equal(lumine.views.getView(editor).contains(document.activeElement), true);
   });
 });

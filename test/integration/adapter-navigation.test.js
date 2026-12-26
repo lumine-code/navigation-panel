@@ -1,7 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { Disposable } = require("lumine");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 function pollUntil(condition, timeoutMs = 15000) {
   const start = performance.now();
@@ -20,7 +22,7 @@ describe("navigation-panel adapter navigation", () => {
   let main, tree, leases;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     main = (await lumine.packages.activatePackage(packageRoot)).mainModule;
     tree = main.getNavigationTree();
     leases = [];
@@ -51,18 +53,18 @@ describe("navigation-panel adapter navigation", () => {
     await conditionPromise(() => active === 1, "adapter activated");
     editor.setGrammar(previous);
     await conditionPromise(() => active === 0, "adapter released");
-    expect(main.adapterManager.active).toBe(main.builtinEditorAdapter);
+    assert.equal(main.adapterManager.active, main.builtinEditorAdapter);
   });
 
-  function attach(headers) {
+  function attach(t, headers) {
     const item = {
       element: document.createElement("div"),
       getTitle: () => "Patch",
       canCopy: () => false,
     };
     let publish;
-    const stopped = jasmine.createSpy("stopped");
-    const navigateTo = jasmine.createSpy("navigateTo");
+    const stopped = t.mock.fn();
+    const navigateTo = t.mock.fn();
     const adapter = {
       handlesItem: (candidate) => candidate === item,
       observeHeaders: (_item, callback) => {
@@ -104,10 +106,10 @@ describe("navigation-panel adapter navigation", () => {
     };
   }
 
-  it("keeps same-row files distinct and preserves their collapsed state when reordered", async () => {
+  it("keeps same-row files distinct and preserves their collapsed state when reordered", async (t) => {
     const first = file("file:a", "First Change");
     const second = file("file:b", "Second Change");
-    const setup = attach([first, second]);
+    const setup = attach(t, [first, second]);
     main.open();
     await pollUntil(() => tree.element.querySelectorAll(".navigation-block").length === 4);
     tree.element.querySelector(".navigation-state-icon").click();
@@ -118,105 +120,119 @@ describe("navigation-panel adapter navigation", () => {
       () => tree.element.querySelector(".navigation-text")?.textContent === "Second Change",
     );
     const roots = tree.element.querySelector(".navigation-list").children;
-    expect(roots[0].querySelectorAll(".navigation-block").length).toBe(2);
-    expect(roots[1].querySelectorAll(".navigation-block").length).toBe(1);
+    assert.equal(roots[0].querySelectorAll(".navigation-block").length, 2);
+    assert.equal(roots[1].querySelectorAll(".navigation-block").length, 1);
   });
 
-  it("retains same-row file and chunk identities in flattened search and the modal list", async () => {
-    const setup = attach([file("file:a", "First Change"), file("file:b", "Second Change")]);
+  it("retains same-row file and chunk identities in flattened search and the modal list", async (t) => {
+    const setup = attach(t, [file("file:a", "First Change"), file("file:b", "Second Change")]);
     main.open();
     tree.searchQuery = "Change";
     tree.update(main.headers, { instant: true });
     await pollUntil(() => tree.element.querySelectorAll(".navigation-block").length === 4);
-    expect(new Set(tree.searches.map((header) => header.id)).size).toBe(4);
+    assert.equal(new Set(tree.searches.map((header) => header.id)).size, 4);
     const texts = tree.element.querySelectorAll(".navigation-text");
     for (const text of texts) text.click();
-    expect(new Set(setup.navigateTo.calls.allArgs().map((args) => args[1].id)).size).toBe(4);
+    assert.equal(
+      new Set(setup.navigateTo.mock.calls.map((call) => call.arguments).map((args) => args[1].id))
+        .size,
+      4,
+    );
 
     const items = main.getVisibleHeaderListItems();
-    expect(
+    assert.equal(
       new Set(items.map((header) => main.navigationList.selectList.getItemId(header))).size,
-    ).toBe(4);
-    expect(items[1].text).toBe("First Change > Change");
+      4,
+    );
+    assert.equal(items[1].text, "First Change > Change");
   });
 
-  it("generates unique identities for duplicate entries without inventing document rows", async () => {
+  it("generates unique identities for duplicate entries without inventing document rows", async (t) => {
     const headers = [
       { text: "Metadata Change", level: 1, children: [] },
       { text: "Metadata Change", level: 1, children: [] },
     ];
-    const setup = attach(headers);
+    const setup = attach(t, headers);
     const ids = main.headers.map((header) => header.id);
-    expect(new Set(ids).size).toBe(2);
-    expect(main.headers.every((header) => header.startPoint === undefined)).toBe(true);
+    assert.equal(new Set(ids).size, 2);
+    assert.equal(
+      main.headers.every((header) => header.startPoint === undefined),
+      true,
+    );
     setup.publish(headers);
-    expect(main.headers.map((header) => header.id)).toEqual(ids);
+    assert.deepEqual(
+      main.headers.map((header) => header.id),
+      ids,
+    );
 
     main.open();
     tree.searchQuery = "Change";
     tree.update(main.headers, { instant: true });
     await pollUntil(() => tree.element.querySelectorAll(".navigation-block").length === 2);
-    expect(tree.element.querySelectorAll(".badge").length).toBe(0);
-    expect(main.navigationList.secondaryTextForItem(main.headers[0])).toBeUndefined();
+    assert.ok(tree.element.querySelectorAll(".badge").length === 0);
+    assert.equal(main.navigationList.secondaryTextForItem(main.headers[0]), undefined);
   });
 
-  it("generates stable default identities for duplicate rows and preserves explicit IDs", () => {
+  it("generates stable default identities for duplicate rows and preserves explicit IDs", (t) => {
     const headers = [
       { text: "First", level: 1, startPoint: { row: 0, column: 0 }, children: [] },
       { text: "Second", level: 1, startPoint: { row: 0, column: 0 }, children: [] },
       { id: "explicit", text: "Third", level: 1, children: [] },
     ];
-    const setup = attach(headers);
+    const setup = attach(t, headers);
     const ids = main.headers.map((header) => header.id);
-    expect(new Set(ids).size).toBe(3);
+    assert.equal(new Set(ids).size, 3);
     setup.publish(headers.map((header) => ({ ...header, text: `${header.text} renamed` })));
-    expect(main.headers.map((header) => header.id)).toEqual(ids);
+    assert.deepEqual(
+      main.headers.map((header) => header.id),
+      ids,
+    );
   });
 
-  it("moves next and previous from the current non-text entry and wraps", () => {
+  it("moves next and previous from the current non-text entry and wraps", (t) => {
     const headers = [file("file:a", "First"), file("file:b", "Second")];
     headers[0].stackCount = 1;
     headers[0].children[0].currentCount = 1;
-    const setup = attach(headers);
+    const setup = attach(t, headers);
 
     main.navigateHeader(1);
-    expect(setup.navigateTo.calls.mostRecent().args[1].id).toBe("file:b");
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:b");
     main.navigateHeader(1);
-    expect(setup.navigateTo.calls.mostRecent().args[1].id).toBe("file:b:chunk");
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:b:chunk");
     main.navigateHeader(1);
-    expect(setup.navigateTo.calls.mostRecent().args[1].id).toBe("file:a");
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:a");
     main.navigateHeader(-1);
-    expect(setup.navigateTo.calls.mostRecent().args[1].id).toBe("file:b:chunk");
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:b:chunk");
 
     setup.publish(headers);
     main.navigateHeader(-1);
-    expect(setup.navigateTo.calls.mostRecent().args[1].id).toBe("file:a");
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:a");
   });
 
-  it("uses the deepest active ancestor when a non-text item has no current entry", () => {
+  it("uses the deepest active ancestor when a non-text item has no current entry", (t) => {
     const headers = [file("file:a", "First"), file("file:b", "Second")];
     headers[0].stackCount = 1;
     headers[0].children[0].stackCount = 1;
-    const setup = attach(headers);
+    const setup = attach(t, headers);
     main.navigateHeader(1);
-    expect(setup.navigateTo.calls.mostRecent().args[1].id).toBe("file:b");
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:b");
   });
 
-  it("stops observers and resets navigation when the active item or provider changes", () => {
-    const first = attach([file("file:a", "First"), file("file:b", "Second")]);
+  it("stops observers and resets navigation when the active item or provider changes", (t) => {
+    const first = attach(t, [file("file:a", "First"), file("file:b", "Second")]);
     main.navigateHeader(1);
     main.navigateHeader(1);
-    expect(main.currentHeaderIndex).toBe(1);
-    const second = attach([file("file:c", "Third")]);
-    expect(first.stopped).toHaveBeenCalledTimes(1);
-    expect(main.currentHeaderIndex).toBe(-1);
+    assert.equal(main.currentHeaderIndex, 1);
+    const second = attach(t, [file("file:c", "Third")]);
+    assert.equal(first.stopped.mock.callCount(), 1);
+    assert.equal(main.currentHeaderIndex, -1);
     main.navigateHeader(-1);
-    expect(second.navigateTo.calls.mostRecent().args[1].id).toBe("file:c:chunk");
+    assert.equal(second.navigateTo.mock.calls.at(-1).arguments[1].id, "file:c:chunk");
 
     second.lease.dispose();
-    expect(second.stopped).toHaveBeenCalledTimes(1);
-    expect(main.headers).toBeNull();
-    expect(main.currentHeaderIndex).toBe(-1);
-    expect(() => main.navigateHeader(1)).not.toThrow();
+    assert.equal(second.stopped.mock.callCount(), 1);
+    assert.equal(main.headers, null);
+    assert.equal(main.currentHeaderIndex, -1);
+    assert.doesNotThrow(() => main.navigateHeader(1));
   });
 });

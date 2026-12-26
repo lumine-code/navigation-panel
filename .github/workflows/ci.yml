@@ -54,7 +54,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_DISABLE_SHELLING_OUT_FOR_ENVIRONMENT: "true"
       LUMINE_HOME: ${{ github.workspace }}/navigation-panel-spec-home
       XDG_CONFIG_HOME: ${{ github.workspace }}/navigation-panel-spec-home
@@ -103,12 +102,12 @@ jobs:
       - name: Install spec dependency packages
         working-directory: lumine
         run: node script/install-spec-packages.js --package ../navigation-panel --home "$LUMINE_HOME" --github-env "$GITHUB_ENV"
-      - name: Run the Jasmine spec suite
+      - name: Run the Node integration tests
         working-directory: lumine
         timeout-minutes: 20
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run --auto-servernum npm start -- --test ../navigation-panel/spec
+            xvfb-run --auto-servernum node script/test-renderer.js ../navigation-panel/test/integration
           else
-            npm start -- --test ../navigation-panel/spec
+            node script/test-renderer.js ../navigation-panel/test/integration
           fi

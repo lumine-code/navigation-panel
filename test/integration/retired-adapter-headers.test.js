@@ -1,21 +1,23 @@
+const { beforeEach, describe, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Disposable } = require("lumine");
 
-beforeEach(() => {
+beforeEach((t) => {
   for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-    if (!jasmine.isSpy(lumine.shell[method])) spyOn(lumine.shell, method).and.resolveTo();
-  if (!jasmine.isSpy(lumine.application.openWindow))
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+    if (!(typeof lumine.shell[method]?.mock?.callCount === "function"))
+      t.mock.method(lumine.shell, method, async () => {});
+  if (!(typeof lumine.application.openWindow?.mock?.callCount === "function"))
+    t.mock.method(lumine.application, "openWindow", async () => {});
 });
 
 describe("Navigation headers after adapter withdrawal", () => {
   let main, item, leases, disposed;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     if (lumine.packages.isPackageLoaded("navigation-panel"))
       await lumine.packages.unloadPackage("navigation-panel");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     leases = [];
-    disposed = jasmine.createSpy("stop observing headers");
+    disposed = t.mock.fn();
     main = (await lumine.packages.activatePackage("navigation-panel")).mainModule;
     main.getNavigationTree();
   });
@@ -62,22 +64,22 @@ describe("Navigation headers after adapter withdrawal", () => {
     const lease = await start();
     lease.dispose();
     await waitForFrames(() => true);
-    expect(main.headers).toBeNull();
-    expect(disposed).toHaveBeenCalledTimes(1);
-    expect(main.navigationTree.element.textContent).not.toContain("Adapter heading");
+    assert.equal(main.headers, null);
+    assert.equal(disposed.mock.callCount(), 1);
+    assert.ok(!main.navigationTree.element.textContent.includes("Adapter heading"));
   });
   it("restores the built-in scanner for an editor after its adapter disappears", async () => {
     const lease = await start(true);
     lease.dispose();
     await waitForFrames(() => main.builtinEditorAdapter.activeObserver?.isUpdating === false);
-    expect(main.adapterManager.active).toBe(main.builtinEditorAdapter);
-    expect(main.headers?.[0]?.text).toBe("Built-in heading");
-    expect(disposed).toHaveBeenCalledTimes(1);
+    assert.equal(main.adapterManager.active, main.builtinEditorAdapter);
+    assert.equal(main.headers?.[0]?.text, "Built-in heading");
+    assert.equal(disposed.mock.callCount(), 1);
   });
   it("keeps a connected ordinary adapter outline until it is withdrawn", async () => {
     await start();
-    expect(main.editor).toBe(item);
-    expect(main.headers[0].text).toBe("Adapter heading");
-    expect(disposed).not.toHaveBeenCalled();
+    assert.equal(main.editor, item);
+    assert.equal(main.headers[0].text, "Adapter heading");
+    assert.equal(disposed.mock.callCount(), 0);
   });
 });

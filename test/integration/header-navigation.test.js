@@ -1,6 +1,8 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 function pollUntil(condition, timeoutMs = 15000) {
   const start = performance.now();
@@ -22,7 +24,7 @@ describe("header navigation", () => {
   let main, editor, tree;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     main = (await lumine.packages.activatePackage(packageRoot)).mainModule;
     const grammarPackage = await lumine.packages.activatePackage("language-javascript");
     await grammarPackage.resourceLoadPromise;
@@ -55,23 +57,31 @@ describe("header navigation", () => {
 
   for (const route of ["Enter", "left click"]) {
     for (const tracing of ["changed viewport", "unchanged viewport", "disabled"]) {
-      it(`updates the active header after ${route} with tracing ${tracing}`, async () => {
+      it(`updates the active header after ${route} with tracing ${tracing}`, async (t) => {
         const observer = main.builtinEditorAdapter.activeObserver;
-        const viewport = spyOn(editor, "getVisibleRowRange").and.returnValue(
-          tracing === "changed viewport" ? [0, 10] : [0, 50],
+        const viewport = t.mock.method(
+          editor,
+          "getVisibleRowRange",
+          ((value) => () => {
+            return value;
+          })(tracing === "changed viewport" ? [0, 10] : [0, 50]),
         );
-        const scrollTop = spyOn(observer.editorView, "getScrollTop").and.returnValue(0);
+        const scrollTop = t.mock.method(observer.editorView, "getScrollTop", () => 0);
         if (tracing === "disabled") {
           lumine.config.set("navigation-panel.panel.traceVisible", false);
         } else {
           observer.handleVisibleChange();
         }
-        const navigate = spyOn(main.builtinEditorAdapter, "navigateTo").and.callThrough();
-        const publish = spyOn(main, "updateAdapterHeaders").and.callThrough();
+        const navigate = t.mock.method(main.builtinEditorAdapter, "navigateTo");
+        const publish = t.mock.method(main, "updateAdapterHeaders");
         tree.focusHeaderList();
         if (tracing === "changed viewport") {
-          viewport.and.returnValue([40, 50]);
-          scrollTop.and.returnValue(1000);
+          viewport.mock.mockImplementation(
+            ((value) => () => {
+              return value;
+            })([40, 50]),
+          );
+          scrollTop.mock.mockImplementation(() => 1000);
         }
 
         if (route === "Enter") {
@@ -85,24 +95,24 @@ describe("header navigation", () => {
         } else {
           tree.element.querySelectorAll(".navigation-text")[3].click();
         }
-        expect(navigate.calls.count()).toBe(1);
-        await navigate.calls.mostRecent().returnValue;
+        assert.equal(navigate.mock.callCount(), 1);
+        await navigate.mock.calls.at(-1).result;
 
-        expect(editor.getCursorBufferPosition()).toEqual([41, 0]);
-        expect(lumine.views.getView(editor).contains(document.activeElement)).toBe(true);
-        expect(publish.calls.count()).toBe(1);
-        expect(publish.calls.mostRecent()?.args[1]?.visibilityChanges).toBeUndefined();
-        expect(main.headers[0].currentCount).toBe(0);
-        expect(main.headers[0].stackCount).toBe(0);
-        expect(main.headers[1].currentCount).toBe(0);
-        expect(main.headers[1].stackCount).toBe(1);
-        expect(main.headers[1].children[0].currentCount).toBe(1);
-        expect(main.headers[1].children[0].stackCount).toBe(1);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [41, 0]);
+        assert.equal(lumine.views.getView(editor).contains(document.activeElement), true);
+        assert.equal(publish.mock.callCount(), 1);
+        assert.equal(publish.mock.calls.at(-1)?.arguments[1]?.visibilityChanges, undefined);
+        assert.ok(main.headers[0].currentCount === 0);
+        assert.ok(main.headers[0].stackCount === 0);
+        assert.ok(main.headers[1].currentCount === 0);
+        assert.equal(main.headers[1].stackCount, 1);
+        assert.equal(main.headers[1].children[0].currentCount, 1);
+        assert.equal(main.headers[1].children[0].stackCount, 1);
         if (tracing === "changed viewport") {
-          expect(main.headers[0].children[0].visibility).toBe(0);
-          expect(main.headers[1].children[0].visibility).toBe(1);
-          expect(observer.lastScrollTop).toBe(1000);
-          expect(publish.calls.mostRecent().args[1].scrollDirection).toBe(1000);
+          assert.ok(main.headers[0].children[0].visibility === 0);
+          assert.equal(main.headers[1].children[0].visibility, 1);
+          assert.equal(observer.lastScrollTop, 1000);
+          assert.equal(publish.mock.calls.at(-1).arguments[1].scrollDirection, 1000);
         }
         await pollUntil(
           () =>
@@ -111,13 +121,17 @@ describe("header navigation", () => {
               ?.textContent.includes("Second child"),
           1000,
         );
-        expect(tree.element.querySelectorAll(".navigation-block.current").length).toBe(1);
-        expect(tree.element.querySelectorAll(".navigation-tree.stack").length).toBe(2);
+        assert.equal(tree.element.querySelectorAll(".navigation-block.current").length, 1);
+        assert.equal(tree.element.querySelectorAll(".navigation-tree.stack").length, 2);
         if (tracing === "changed viewport") {
-          viewport.and.returnValue([0, 10]);
-          scrollTop.and.returnValue(950);
+          viewport.mock.mockImplementation(
+            ((value) => () => {
+              return value;
+            })([0, 10]),
+          );
+          scrollTop.mock.mockImplementation(() => 950);
           observer.handleVisibleChange();
-          expect(publish.calls.mostRecent().args[1].scrollDirection).toBe(-50);
+          assert.equal(publish.mock.calls.at(-1).arguments[1].scrollDirection, -50);
         }
       });
     }

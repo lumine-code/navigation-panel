@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
 describe("cached text editor navigation across tabs", () => {
@@ -48,34 +50,45 @@ describe("cached text editor navigation across tabs", () => {
     await waitForItem(editor);
   }
 
-  function work() {
-    const { ScannerAbstract } = require("../lib/scanner-abstract");
+  function work(t) {
+    const { ScannerAbstract } = require("../../lib/scanner-abstract");
     return {
-      scan: spyOn(ScannerAbstract.prototype, "getHeaders").and.callThrough(),
-      build: spyOn(main.adapterManager, "buildHeaders").and.callThrough(),
-      render: spyOn(tree, "update").and.callThrough(),
-      filter: spyOn(tree, "filter").and.callThrough(),
+      scan: t.mock.method(ScannerAbstract.prototype, "getHeaders"),
+      build: t.mock.method(main.adapterManager, "buildHeaders"),
+      render: t.mock.method(tree, "update"),
+      filter: t.mock.method(tree, "filter"),
     };
   }
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
     lumine.config.set("navigation-panel.panel.visibility", 1);
-    main = (await lumine.packages.activatePackage(path.resolve(__dirname, ".."))).mainModule;
+    main = (await lumine.packages.activatePackage(path.resolve(__dirname, "../.."))).mainModule;
     const grammarPackage = await lumine.packages.activatePackage("language-javascript");
     await grammarPackage.resourceLoadPromise;
     grammar = lumine.grammars.grammarForScopeName("source.js");
     first = await lumine.workspace.open();
     first.setGrammar(grammar);
-    spyOn(first, "getVisibleRowRange").and.returnValue([0, 10]);
+    t.mock.method(
+      first,
+      "getVisibleRowRange",
+      ((value) => () => {
+        return value;
+      })([0, 10]),
+    );
     await setSource(first, source("A"), 1);
     main.open();
     tree = main.navigationTree;
     await waitForItem(first);
     second = await lumine.workspace.open();
     second.setGrammar(grammar);
-    spyOn(second, "getVisibleRowRange").and.returnValue([40, 50]);
+    t.mock.method(
+      second,
+      "getVisibleRowRange",
+      ((value) => () => {
+        return value;
+      })([40, 50]),
+    );
     await setSource(second, source("B"), 41);
     await waitForItem(second);
   });
@@ -86,39 +99,45 @@ describe("cached text editor navigation across tabs", () => {
     second?.destroy();
   });
 
-  it("returns to unchanged tabs without rescanning and reconciles live cursor and viewport state", async () => {
-    const calls = work();
+  it("returns to unchanged tabs without rescanning and reconciles live cursor and viewport state", async (t) => {
+    const calls = work(t);
     first.setCursorBufferPosition([41, 0], { autoscroll: false });
-    first.getVisibleRowRange.and.returnValue([40, 50]);
+    first.getVisibleRowRange.mock.mockImplementation(
+      ((value) => () => {
+        return value;
+      })([40, 50]),
+    );
     for (const editor of [first, second, first]) await activate(editor);
 
-    expect(calls.scan).not.toHaveBeenCalled();
-    expect(calls.build).toHaveBeenCalledTimes(3);
-    expect(calls.render).toHaveBeenCalledTimes(3);
-    expect(main.headers[0].text).toBe("A first");
-    expect(main.headers[0].children[0].currentCount).toBe(0);
-    expect(main.headers[1].children[0].currentCount).toBe(1);
-    expect(main.headers[1].children[0].visibility).toBe(1);
-    expect(tree.element.querySelector(".navigation-block.current").textContent).toContain(
-      "A second child",
+    assert.equal(calls.scan.mock.callCount(), 0);
+    assert.equal(calls.build.mock.callCount(), 3);
+    assert.equal(calls.render.mock.callCount(), 3);
+    assert.equal(main.headers[0].text, "A first");
+    assert.ok(main.headers[0].children[0].currentCount === 0);
+    assert.equal(main.headers[1].children[0].currentCount, 1);
+    assert.equal(main.headers[1].children[0].visibility, 1);
+    assert.ok(
+      tree.element
+        .querySelector(".navigation-block.current")
+        .textContent.includes("A second child"),
     );
   });
 
-  it("keeps an already active observation when asked to subscribe to that item again", async () => {
-    const calls = work();
+  it("keeps an already active observation when asked to subscribe to that item again", async (t) => {
+    const calls = work(t);
     const observer = main.builtinEditorAdapter.activeObserver;
     const headers = main.headers;
     const rows = [...tree.element.querySelectorAll(".navigation-block")];
     for (let index = 0; index < 3; index++) main.subscribeToItem(second);
     await flushMicrotasks();
 
-    expect(main.builtinEditorAdapter.activeObserver).toBe(observer);
-    expect(main.headers).toBe(headers);
-    expect([...tree.element.querySelectorAll(".navigation-block")]).toEqual(rows);
-    for (const spy of Object.values(calls)) expect(spy).not.toHaveBeenCalled();
+    assert.equal(main.builtinEditorAdapter.activeObserver, observer);
+    assert.equal(main.headers, headers);
+    assert.deepEqual([...tree.element.querySelectorAll(".navigation-block")], rows);
+    for (const spy of Object.values(calls)) assert.equal(spy.mock.callCount(), 0);
   });
 
-  it("reuses shared-buffer rows and retargets retained navigation callbacks to the focused split", async () => {
+  it("reuses shared-buffer rows and retargets retained navigation callbacks to the focused split", async (t) => {
     await activate(first);
     const pane = lumine.workspace.paneForItem(first);
     const copied = await lumine.workspace.copyPaneItem(first, {
@@ -126,10 +145,16 @@ describe("cached text editor navigation across tabs", () => {
       splitDirection: "right",
     });
     const split = copied.pane.getActiveItem();
-    spyOn(split, "getVisibleRowRange").and.returnValue([40, 50]);
+    t.mock.method(
+      split,
+      "getVisibleRowRange",
+      ((value) => () => {
+        return value;
+      })([40, 50]),
+    );
     split.setCursorBufferPosition([41, 0], { autoscroll: false });
     await waitForItem(split);
-    const calls = work();
+    const calls = work(t);
     const headers = main.headers;
     const retainedNavigate = headers[0].navigate;
     const rows = [...tree.element.querySelectorAll(".navigation-block")];
@@ -138,35 +163,35 @@ describe("cached text editor navigation across tabs", () => {
     try {
       for (const editor of [first, split, first]) {
         await activate(editor);
-        expect(main.headers).toBe(headers);
-        expect(main.headers[0].editor).toBe(editor);
-        expect([...tree.element.querySelectorAll(".navigation-block")]).toEqual(rows);
+        assert.equal(main.headers, headers);
+        assert.equal(main.headers[0].editor, editor);
+        assert.deepEqual([...tree.element.querySelectorAll(".navigation-block")], rows);
       }
-      for (const spy of Object.values(calls)) expect(spy).not.toHaveBeenCalled();
-      expect(publications).toEqual([first, split, first]);
+      for (const spy of Object.values(calls)) assert.equal(spy.mock.callCount(), 0);
+      assert.deepEqual(publications, [first, split, first]);
       const inactivePosition = split.getCursorBufferPosition();
       await retainedNavigate({ focus: false });
-      expect(first.getCursorBufferPosition()).toEqual([0, 0]);
-      expect(split.getCursorBufferPosition()).toEqual(inactivePosition);
+      assert.deepEqual(first.getCursorBufferPosition().serialize(), [0, 0]);
+      assert.deepEqual(split.getCursorBufferPosition(), inactivePosition);
     } finally {
       observation.dispose();
       split.destroy();
     }
   });
 
-  it("rescans an inactive document after its source changes", async () => {
+  it("rescans an inactive document after its source changes", async (t) => {
     await setSource(first, source("Edited A"), 1);
-    const calls = work();
+    const calls = work(t);
     await activate(first);
-    expect(calls.scan).toHaveBeenCalledTimes(1);
-    expect(calls.build).toHaveBeenCalledTimes(1);
-    expect(main.headers[0].text).toBe("Edited A first");
+    assert.equal(calls.scan.mock.callCount(), 1);
+    assert.equal(calls.build.mock.callCount(), 1);
+    assert.equal(main.headers[0].text, "Edited A first");
     await activate(second);
     await activate(first);
-    expect(calls.scan).toHaveBeenCalledTimes(1);
+    assert.equal(calls.scan.mock.callCount(), 1);
   });
 
-  it("announces a changed split even when its cursor and visible state are identical", async () => {
+  it("announces a changed split even when its cursor and visible state are identical", async (t) => {
     await activate(first);
     const pane = lumine.workspace.paneForItem(first);
     const copied = await lumine.workspace.copyPaneItem(first, {
@@ -174,31 +199,40 @@ describe("cached text editor navigation across tabs", () => {
       splitDirection: "right",
     });
     const split = copied.pane.getActiveItem();
-    spyOn(split, "getVisibleRowRange").and.returnValue([0, 10]);
+    t.mock.method(
+      split,
+      "getVisibleRowRange",
+      ((value) => () => {
+        return value;
+      })([0, 10]),
+    );
     await waitForItem(split);
-    const calls = work();
+    const calls = work(t);
     const headers = main.headers;
-    const published = jasmine.createSpy("new active split");
+    const published = t.mock.fn();
     const subscription = main.onDidUpdateHeaders(published);
     try {
       await activate(first);
-      expect(published).toHaveBeenCalledOnceWith(first, headers);
-      expect(main.headers).toBe(headers);
-      expect(main.headers[0].editor).toBe(first);
-      for (const spy of Object.values(calls)) expect(spy).not.toHaveBeenCalled();
+      assert.deepEqual(
+        published.mock.calls.map((call) => call.arguments),
+        [[first, headers]],
+      );
+      assert.equal(main.headers, headers);
+      assert.equal(main.headers[0].editor, first);
+      for (const spy of Object.values(calls)) assert.equal(spy.mock.callCount(), 0);
     } finally {
       subscription.dispose();
       split.destroy();
     }
   });
 
-  it("invalidates inactive cache entries when scanner options change", async () => {
+  it("invalidates inactive cache entries when scanner options change", async (t) => {
     lumine.config.set("navigation-panel.editor.maxHeadingDepth", 1);
     await conditionPromise(
       () => main.headers?.[0]?.children.length === 0,
       "active outline after changing heading depth",
     );
-    const calls = work();
+    const calls = work(t);
     const pane = lumine.workspace.paneForItem(first);
     pane.activateItem(first);
     pane.activate();
@@ -206,24 +240,24 @@ describe("cached text editor navigation across tabs", () => {
       () => main.editor === first && main.headers?.[0]?.children.length === 0,
       "inactive outline after changing heading depth",
     );
-    expect(calls.scan).toHaveBeenCalledTimes(1);
-    expect(main.headers[0].text).toBe("A first");
+    assert.equal(calls.scan.mock.callCount(), 1);
+    assert.equal(main.headers[0].text, "A first");
   });
 
-  it("ignores cancelled observations during rapid tab changes", async () => {
-    const calls = work();
+  it("ignores cancelled observations during rapid tab changes", async (t) => {
+    const calls = work(t);
     const pane = lumine.workspace.paneForItem(first);
     for (const editor of [first, second, first, second, first]) pane.activateItem(editor);
     await waitForItem(first);
-    expect(calls.scan).not.toHaveBeenCalled();
-    expect(main.editor).toBe(first);
-    expect(main.headers[0].text).toBe("A first");
-    expect(main.headers[0].children[0].currentCount).toBe(1);
-    expect(main.headers[1].children[0].currentCount).toBe(0);
+    assert.equal(calls.scan.mock.callCount(), 0);
+    assert.equal(main.editor, first);
+    assert.equal(main.headers[0].text, "A first");
+    assert.equal(main.headers[0].children[0].currentCount, 1);
+    assert.ok(main.headers[1].children[0].currentCount === 0);
   });
 
-  it("keeps the final observer when a cached publication switches tabs reentrantly", async () => {
-    const calls = work();
+  it("keeps the final observer when a cached publication switches tabs reentrantly", async (t) => {
+    const calls = work(t);
     const pane = lumine.workspace.paneForItem(first);
     let stage = 0;
     const subscription = main.onDidUpdateHeaders((editor) => {
@@ -237,18 +271,18 @@ describe("cached text editor navigation across tabs", () => {
     });
     try {
       await activate(first);
-      expect(stage).toBe(2);
-      expect(calls.scan).not.toHaveBeenCalled();
+      assert.equal(stage, 2);
+      assert.equal(calls.scan.mock.callCount(), 0);
       const observer = main.builtinEditorAdapter.activeObserver;
-      expect(observer.editor).toBe(first);
+      assert.equal(observer.editor, first);
       first.setCursorBufferPosition([41, 0], { autoscroll: false });
       await conditionPromise(
         () => main.headers?.[1]?.children[0].currentCount === 1,
         "cursor tracking after a reentrant cached activation",
       );
-      expect(main.builtinEditorAdapter.activeObserver).toBe(observer);
-      expect(main.headers[0].children[0].currentCount).toBe(0);
-      expect(main.headers[1].children[0].currentCount).toBe(1);
+      assert.equal(main.builtinEditorAdapter.activeObserver, observer);
+      assert.ok(main.headers[0].children[0].currentCount === 0);
+      assert.equal(main.headers[1].children[0].currentCount, 1);
     } finally {
       subscription.dispose();
     }

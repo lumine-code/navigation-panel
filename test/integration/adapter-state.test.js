@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 const { Disposable } = require("lumine");
 
@@ -25,12 +28,11 @@ describe("incremental adapter tracking", () => {
   ];
 
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
-    main = (await lumine.packages.activatePackage(path.resolve(__dirname, ".."))).mainModule;
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    main = (await lumine.packages.activatePackage(path.resolve(__dirname, "../.."))).mainModule;
     tree = main.getNavigationTree();
     tree.visibility = 1;
-    jasmine.attachToDOM(tree.element);
+    globalThis.attachToDOM(tree.element);
     const item = {
       element: document.createElement("div"),
       getTitle: () => "Document",
@@ -80,42 +82,43 @@ describe("incremental adapter tracking", () => {
     return scroller;
   }
 
-  function setReducedMotion(matches) {
+  function setReducedMotion(t, matches) {
     const media = window.matchMedia.bind(window);
-    spyOn(window, "matchMedia").and.callFake((query) =>
+    t.mock.method(window, "matchMedia", (query) =>
       query === "(prefers-reduced-motion: reduce)" ? { matches } : media(query),
     );
   }
 
-  it("publishes the new outline and its scroll position together for a synchronous snapshot", async () => {
+  it("publishes the new outline and its scroll position together for a synchronous snapshot", async (t) => {
     const scroller = setScrollGeometry();
     const headers = initialHeaders();
     headers[0].children[0].currentCount = 0;
     headers[0].stackCount = 0;
     headers[1].currentCount = 1;
-    const reveal = spyOn(tree, "scrollToCurrent").and.callThrough();
+    const reveal = t.mock.method(tree, "scrollToCurrent");
     publish(headers, { instant: true, synchronous: true });
-    expect(scroller.querySelector(".navigation-block.current .navigation-text").textContent).toBe(
+    assert.equal(
+      scroller.querySelector(".navigation-block.current .navigation-text").textContent,
       "Section Two",
     );
-    expect(scroller.scrollTop).toBe(485);
+    assert.equal(scroller.scrollTop, 485);
     await lumine.views.getNextUpdatePromise();
-    expect(reveal).toHaveBeenCalledTimes(1);
+    assert.equal(reveal.mock.callCount(), 1);
     publish(initialHeaders(), { instant: true });
     await lumine.views.getNextUpdatePromise();
-    expect(reveal).toHaveBeenCalledTimes(2);
+    assert.equal(reveal.mock.callCount(), 2);
   });
 
-  it("tracks an empty service patch to the exact start ahead of visible and current rows", () => {
+  it("tracks an empty service patch to the exact start ahead of visible and current rows", (t) => {
     const scroller = setScrollGeometry();
     publish(null, { ...changes(), instant: true });
-    expect(scroller.scrollTop).toBeGreaterThan(0);
+    assert.ok(scroller.scrollTop > 0);
     scroller.scrollTop = 600;
     const headers = main.headers;
     const blocks = [...scroller.querySelectorAll(".navigation-block")];
-    const build = spyOn(main.adapterManager, "buildHeaders");
-    const update = spyOn(tree, "update");
-    const filter = spyOn(tree, "filter");
+    const build = t.mock.method(main.adapterManager, "buildHeaders", () => {});
+    const update = t.mock.method(tree, "update", () => {});
+    const filter = t.mock.method(tree, "filter", () => {});
 
     publish(null, {
       instant: true,
@@ -124,90 +127,90 @@ describe("incremental adapter tracking", () => {
       stateChanges: [],
     });
 
-    expect(scroller.scrollTop).toBe(0);
-    expect(tree.scrollDirection).toBe(-25);
-    expect(main.headers).toBe(headers);
-    expect([...scroller.querySelectorAll(".navigation-block")]).toEqual(blocks);
-    expect(build).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
-    expect(filter).not.toHaveBeenCalled();
+    assert.ok(scroller.scrollTop === 0);
+    assert.equal(tree.scrollDirection, -25);
+    assert.equal(main.headers, headers);
+    assert.deepEqual([...scroller.querySelectorAll(".navigation-block")], blocks);
+    assert.equal(build.mock.callCount(), 0);
+    assert.equal(update.mock.callCount(), 0);
+    assert.equal(filter.mock.callCount(), 0);
   });
 
   it("preserves the start boundary across state patches until an explicit null clears it", () => {
     const scroller = setScrollGeometry();
     publish(null, { instant: true, scrollBoundary: "start", stateChanges: [] });
-    expect(scroller.scrollTop).toBe(0);
+    assert.ok(scroller.scrollTop === 0);
 
     scroller.scrollTop = 600;
     publish(null, { instant: true, stateChanges: [] });
-    expect(scroller.scrollTop).toBe(0);
+    assert.ok(scroller.scrollTop === 0);
 
     publish(null, { instant: true, scrollBoundary: null, stateChanges: [] });
-    expect(scroller.scrollTop).toBe(415);
+    assert.equal(scroller.scrollTop, 415);
   });
 
   it("defaults an omitted boundary to normal tracking on a full service snapshot", async () => {
     const scroller = setScrollGeometry();
     publish(initialHeaders(), { instant: true, scrollBoundary: "start" });
     await lumine.views.getNextUpdatePromise();
-    expect(scroller.scrollTop).toBe(0);
+    assert.ok(scroller.scrollTop === 0);
 
     publish(initialHeaders(), { instant: true });
     await lumine.views.getNextUpdatePromise();
-    expect(scroller.scrollTop).toBe(415);
+    assert.equal(scroller.scrollTop, 415);
   });
 
-  it("animates later start tracking and cancels it on wheel and pointer input", () => {
+  it("animates later start tracking and cancels it on wheel and pointer input", (t) => {
     const scroller = setScrollGeometry();
-    setReducedMotion(false);
-    const animate = spyOn(tree, "animateScrollTo").and.callThrough();
+    setReducedMotion(t, false);
+    const animate = t.mock.method(tree, "animateScrollTo");
 
     for (const type of ["wheel", "pointerdown"]) {
       publish(null, { scrollBoundary: "start", stateChanges: [] });
-      expect(animate).toHaveBeenCalledWith(0);
-      expect(scroller.scrollTop).toBe(600);
-      expect(tree.scrollTargetTop).toBe(0);
-      expect(tree.scrollFrame.pending).toBeTrue();
+      assert.ok(animate.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [0])));
+      assert.equal(scroller.scrollTop, 600);
+      assert.ok(tree.scrollTargetTop === 0);
+      assert.equal(tree.scrollFrame.pending, true);
       scroller.dispatchEvent(new Event(type));
-      expect(tree.scrollFrame.pending).toBeFalse();
-      expect(tree.scrollTargetTop).toBeNull();
+      assert.equal(tree.scrollFrame.pending, false);
+      assert.equal(tree.scrollTargetTop, null);
     }
   });
 
-  it("positions the start boundary immediately throughout initialization", () => {
+  it("positions the start boundary immediately throughout initialization", (t) => {
     const scroller = setScrollGeometry();
-    setReducedMotion(false);
-    const animate = spyOn(tree, "animateScrollTo");
+    setReducedMotion(t, false);
+    const animate = t.mock.method(tree, "animateScrollTo", () => {});
 
     publish(null, { loading: true, scrollBoundary: "start", stateChanges: [] });
 
-    expect(tree.initializing).toBe(true);
-    expect(scroller.scrollTop).toBe(0);
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(tree.initializing, true);
+    assert.ok(scroller.scrollTop === 0);
+    assert.equal(animate.mock.callCount(), 0);
   });
 
-  it("positions the start boundary immediately when reduced motion is requested", () => {
+  it("positions the start boundary immediately when reduced motion is requested", (t) => {
     const scroller = setScrollGeometry();
-    setReducedMotion(true);
-    const animate = spyOn(tree, "animateScrollTo");
+    setReducedMotion(t, true);
+    const animate = t.mock.method(tree, "animateScrollTo", () => {});
 
     publish(null, { scrollBoundary: "start", stateChanges: [] });
 
-    expect(scroller.scrollTop).toBe(0);
-    expect(animate).not.toHaveBeenCalled();
-    expect(tree.scrollFrame.pending).toBeFalse();
+    assert.ok(scroller.scrollTop === 0);
+    assert.equal(animate.mock.callCount(), 0);
+    assert.equal(tree.scrollFrame.pending, false);
   });
 
   it("clears a retired provider's start boundary before the next source arrives", () => {
     const scroller = setScrollGeometry();
     publish(null, { instant: true, scrollBoundary: "start", stateChanges: [] });
-    expect(scroller.scrollTop).toBe(0);
+    assert.ok(scroller.scrollTop === 0);
 
     lease.dispose();
 
-    expect(main.scrollBoundary).toBeNull();
-    expect(tree.scrollBoundary).toBeNull();
-    expect(tree.scrollFrame.pending).toBeFalse();
+    assert.equal(main.scrollBoundary, null);
+    assert.equal(tree.scrollBoundary, null);
+    assert.equal(tree.scrollFrame.pending, false);
   });
 
   it("restores the start boundary when recreating the panel without another publication", async () => {
@@ -215,7 +218,7 @@ describe("incremental adapter tracking", () => {
     await tree.destroy();
     tree = main.getNavigationTree();
     tree.visibility = 1;
-    jasmine.attachToDOM(tree.element);
+    globalThis.attachToDOM(tree.element);
     await lumine.views.getNextUpdatePromise();
     await flushMicrotasks();
     const scroller = setScrollGeometry();
@@ -223,43 +226,47 @@ describe("incremental adapter tracking", () => {
 
     tree.scrollToCurrent();
 
-    expect(scroller.scrollTop).toBe(0);
+    assert.ok(scroller.scrollTop === 0);
   });
 
-  it("updates only state classes while keeping the outline and its DOM identities", () => {
+  it("updates only state classes while keeping the outline and its DOM identities", (t) => {
     const headers = main.headers;
     const blocks = [...tree.element.querySelectorAll(".navigation-block")];
-    const build = spyOn(main.adapterManager, "buildHeaders");
-    const update = spyOn(tree, "update");
-    const filter = spyOn(tree, "filter");
-    const published = jasmine.createSpy("state notification");
+    const build = t.mock.method(main.adapterManager, "buildHeaders", () => {});
+    const update = t.mock.method(tree, "update", () => {});
+    const filter = t.mock.method(tree, "filter", () => {});
+    const published = t.mock.fn();
     const observation = main.onDidUpdateHeaders(published);
     main.updateAdapterHeaders(null, changes());
-    expect(main.headers).toBe(headers);
-    expect(build).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
-    expect(filter).not.toHaveBeenCalled();
-    expect(published).toHaveBeenCalledOnceWith(main.editor, headers);
+    assert.equal(main.headers, headers);
+    assert.equal(build.mock.callCount(), 0);
+    assert.equal(update.mock.callCount(), 0);
+    assert.equal(filter.mock.callCount(), 0);
+    assert.deepEqual(
+      published.mock.calls.map((call) => call.arguments),
+      [[main.editor, headers]],
+    );
     observation.dispose();
-    expect([...tree.element.querySelectorAll(".navigation-block")]).toEqual(blocks);
-    expect(blocks[1].classList.contains("current")).toBe(false);
-    expect(blocks[2].classList.contains("current")).toBe(true);
-    expect(blocks[2].classList.contains("visible")).toBe(true);
-    expect(blocks[0].closest(".navigation-tree").classList.contains("stack")).toBe(false);
+    assert.deepEqual([...tree.element.querySelectorAll(".navigation-block")], blocks);
+    assert.equal(blocks[1].classList.contains("current"), false);
+    assert.equal(blocks[2].classList.contains("current"), true);
+    assert.equal(blocks[2].classList.contains("visible"), true);
+    assert.equal(blocks[0].closest(".navigation-tree").classList.contains("stack"), false);
   });
 
-  it("updates current state in filtered results without rerunning their search", async () => {
+  it("updates current state in filtered results without rerunning their search", async (t) => {
     tree.searchQuery = "Section";
     tree.update(main.headers, { instant: true });
     await lumine.views.getNextUpdatePromise();
-    const filter = spyOn(tree, "filter");
+    const filter = t.mock.method(tree, "filter", () => {});
     main.updateAdapterHeaders(null, changes());
     const second = tree.searches.find((item) => item.text === "Section Two");
-    expect(second.currentCount).toBe(1);
-    expect(second.stackCount).toBe(1);
-    expect(second.visibility).toBe(1);
-    expect(filter).not.toHaveBeenCalled();
-    expect(tree.element.querySelector(".navigation-block.current").textContent.trim()).toBe(
+    assert.equal(second.currentCount, 1);
+    assert.equal(second.stackCount, 1);
+    assert.equal(second.visibility, 1);
+    assert.equal(filter.mock.callCount(), 0);
+    assert.equal(
+      tree.element.querySelector(".navigation-block.current").textContent.trim(),
       "Section Two",
     );
   });
@@ -279,54 +286,55 @@ describe("incremental adapter tracking", () => {
         ]);
       const originalState = state();
       main.updateAdapterHeaders(null, changes());
-      expect(tree.element.querySelector(".navigation-block.current").textContent.trim()).toBe(
+      assert.equal(
+        tree.element.querySelector(".navigation-block.current").textContent.trim(),
         "Section Two",
       );
-      expect(state()).not.toEqual(originalState);
+      assert.notDeepEqual(state(), originalState);
 
       main.updateAdapterHeaders(initialHeaders(), { instant: true });
       await lumine.views.getNextUpdatePromise();
 
-      expect([...tree.element.querySelectorAll(".navigation-block")]).toEqual(blocks);
-      expect(state()).toEqual(originalState);
+      assert.deepEqual([...tree.element.querySelectorAll(".navigation-block")], blocks);
+      assert.deepEqual(state(), originalState);
     });
   }
 
-  it("uses animation for tracking after an initial instant reveal and cancels it on user input", () => {
+  it("uses animation for tracking after an initial instant reveal and cancels it on user input", (t) => {
     const scroller = tree.refs.navigationScroller;
     tree.refs.navigationScroller = { clientHeight: 100, scrollHeight: 2000, scrollTop: 0 };
     const media = window.matchMedia.bind(window);
-    spyOn(window, "matchMedia").and.callFake((query) =>
+    t.mock.method(window, "matchMedia", (query) =>
       query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
     );
-    spyOn(tree, "scrollToCurrent").and.callFake(() => tree.scrollToElement({ offsetTop: 500 }));
+    t.mock.method(tree, "scrollToCurrent", () => tree.scrollToElement({ offsetTop: 500 }));
     try {
       tree.instant = true;
       tree.updateState([], {});
-      expect(tree.refs.navigationScroller.scrollTop).toBe(0);
-      expect(tree.scrollFrame.pending).toBeTrue();
+      assert.ok(tree.refs.navigationScroller.scrollTop === 0);
+      assert.equal(tree.scrollFrame.pending, true);
       scroller.dispatchEvent(new WheelEvent("wheel"));
-      expect(tree.scrollFrame.pending).toBeFalse();
-      expect(tree.scrollTargetTop).toBeNull();
+      assert.equal(tree.scrollFrame.pending, false);
+      assert.equal(tree.scrollTargetTop, null);
     } finally {
       tree.refs.navigationScroller = scroller;
     }
   });
 
-  it("reveals immediately when reduced motion is requested", () => {
+  it("reveals immediately when reduced motion is requested", (t) => {
     const scroller = tree.refs.navigationScroller;
     tree.refs.navigationScroller = { clientHeight: 100, scrollHeight: 2000, scrollTop: 0 };
     const media = window.matchMedia.bind(window);
-    spyOn(window, "matchMedia").and.callFake((query) =>
+    t.mock.method(window, "matchMedia", (query) =>
       query === "(prefers-reduced-motion: reduce)" ? { matches: true } : media(query),
     );
-    const animate = spyOn(tree, "animateScrollTo");
+    const animate = t.mock.method(tree, "animateScrollTo", () => {});
     try {
       tree.instant = false;
       tree.scrollToElement({ offsetTop: 500 });
-      expect(tree.refs.navigationScroller.scrollTop).toBe(415);
-      expect(animate).not.toHaveBeenCalled();
-      expect(tree.scrollFrame.pending).toBeFalse();
+      assert.equal(tree.refs.navigationScroller.scrollTop, 415);
+      assert.equal(animate.mock.callCount(), 0);
+      assert.equal(tree.scrollFrame.pending, false);
     } finally {
       tree.refs.navigationScroller = scroller;
     }

@@ -1,15 +1,17 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 describe("SOFiSTiK program switching in the outline", () => {
   let tree, editor;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     const pkg = await lumine.packages.activatePackage(packageRoot);
     tree = pkg.mainModule.getNavigationTree();
-    jasmine.attachToDOM(tree.element);
+    globalThis.attachToDOM(tree.element);
     editor = lumine.workspace.buildTextEditor();
     editor.setText("  +PrOg aqua urs:1\nEND\n-PROG ase urs:2\nEND");
   });
@@ -22,8 +24,8 @@ describe("SOFiSTiK program switching in the outline", () => {
 
   async function showPrograms(icons = true) {
     lumine.config.set("navigation-panel.sofistik.icons", icons);
-    const { ScannerSofistik } = require("../lib/scanner-sofistik");
-    const { presentHeaders } = require("../lib/editor-snapshot");
+    const { ScannerSofistik } = require("../../lib/scanner-sofistik");
+    const { presentHeaders } = require("../../lib/editor-snapshot");
     const headers = await new ScannerSofistik(editor.getBuffer()).getHeaders();
     tree.update(presentHeaders(headers, editor), { instant: true });
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -45,23 +47,25 @@ describe("SOFiSTiK program switching in the outline", () => {
   it("toggles the selected program repeatedly without waiting for a rescan", async () => {
     await showPrograms();
     lumine.commands.dispatch(tree.element, "navigation-panel:select-next-header");
-    expect(pressSpace().defaultPrevented).toBe(true);
-    expect(editor.lineTextForBufferRow(0)).toBe("  -PrOg aqua urs:1");
-    expect(editor.lineTextForBufferRow(2)).toBe("-PROG ase urs:2");
-    expect(tree.element.querySelector(".sofistik-navi-icon").classList).toContain("status-removed");
+    assert.equal(pressSpace().defaultPrevented, true);
+    assert.equal(editor.lineTextForBufferRow(0), "  -PrOg aqua urs:1");
+    assert.equal(editor.lineTextForBufferRow(2), "-PROG ase urs:2");
+    assert.ok(
+      tree.element.querySelector(".sofistik-navi-icon").classList.contains("status-removed"),
+    );
     pressSpace();
-    expect(editor.lineTextForBufferRow(0)).toBe("  +PrOg aqua urs:1");
-    expect(document.activeElement).toBe(tree.refs.navigationScroller);
+    assert.equal(editor.lineTextForBufferRow(0), "  +PrOg aqua urs:1");
+    assert.equal(document.activeElement, tree.refs.navigationScroller);
     lumine.commands.dispatch(tree.element, "navigation-panel:select-next-header");
     pressSpace();
-    expect(editor.lineTextForBufferRow(2)).toBe("+PROG ase urs:2");
+    assert.equal(editor.lineTextForBufferRow(2), "+PROG ase urs:2");
   });
 
   it("works when program icons are hidden", async () => {
     await showPrograms(false);
-    expect(tree.element.querySelector(".sofistik-navi-icon")).toBeNull();
+    assert.equal(tree.element.querySelector(".sofistik-navi-icon"), null);
     pressSpace();
-    expect(editor.lineTextForBufferRow(0)).toBe("  -PrOg aqua urs:1");
+    assert.equal(editor.lineTextForBufferRow(0), "  -PrOg aqua urs:1");
   });
 
   it("toggles chapter icons independently and preserves the rest of each line", async () => {
@@ -69,18 +73,18 @@ describe("SOFiSTiK program switching in the outline", () => {
     await showPrograms();
     const [first, last] = tree.element.querySelectorAll(".sofistik-navi-icon");
     first.click();
-    expect(first.classList).toContain("icon-fold");
+    assert.ok(first.classList.contains("icon-fold"));
     last.click();
-    expect(last.classList).toContain("icon-unfold");
-    expect(editor.getText()).toBe("!-!chapter First\n!+!chapter Last");
+    assert.ok(last.classList.contains("icon-unfold"));
+    assert.equal(editor.getText(), "!-!chapter First\n!+!chapter Last");
     first.click();
-    expect(editor.getText()).toBe("!+!chapter First\n!+!chapter Last");
+    assert.equal(editor.getText(), "!+!chapter First\n!+!chapter Last");
   });
 
   it("ignores stale callbacks when another directive replaces the original", async () => {
     editor.setText("!+!chapter First\n  +PROG aqua");
-    const { ScannerSofistik } = require("../lib/scanner-sofistik");
-    const { bindSofistikActions } = require("../lib/sofistik-actions");
+    const { ScannerSofistik } = require("../../lib/scanner-sofistik");
+    const { bindSofistikActions } = require("../../lib/sofistik-actions");
     const [raw] = await new ScannerSofistik(editor.getBuffer()).getHeaders();
     const chapter = { ...raw };
     const program = { ...raw.children[0] };
@@ -91,27 +95,27 @@ describe("SOFiSTiK program switching in the outline", () => {
     const icon = {};
     chapter.display.props.on.click({ currentTarget: icon });
     program.toggleProg();
-    expect(editor.getText()).toBe(replacement);
-    expect(icon.className).toBeUndefined();
-    expect(raw.display).toBeUndefined();
-    expect(raw.children[0].toggleProg).toBeUndefined();
+    assert.equal(editor.getText(), replacement);
+    assert.equal(icon.className, undefined);
+    assert.equal(raw.display, undefined);
+    assert.equal(raw.children[0].toggleProg, undefined);
   });
 
-  it("does not report navigation while editing the selected program", async () => {
+  it("does not report navigation while editing the selected program", async (t) => {
     await showPrograms();
     lumine.commands.dispatch(tree.element, "navigation-panel:select-next-header");
-    const reveal = spyOn(lumine.scrollbars, "reveal");
+    const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
     pressSpace();
-    expect(editor.lineTextForBufferRow(0)).toBe("  -PrOg aqua urs:1");
+    assert.equal(editor.lineTextForBufferRow(0), "  -PrOg aqua urs:1");
     pressSpace();
-    expect(editor.lineTextForBufferRow(0)).toBe("  +PrOg aqua urs:1");
-    expect(reveal).not.toHaveBeenCalled();
+    assert.equal(editor.lineTextForBufferRow(0), "  +PrOg aqua urs:1");
+    assert.equal(reveal.mock.callCount(), 0);
   });
 
   it("leaves Space available for text input in the search field", async () => {
     await showPrograms();
     tree.focusSearch();
-    expect(pressSpace(tree.refs.searchEditor.element).defaultPrevented).toBe(false);
-    expect(editor.lineTextForBufferRow(0)).toBe("  +PrOg aqua urs:1");
+    assert.equal(pressSpace(tree.refs.searchEditor.element).defaultPrevented, false);
+    assert.equal(editor.lineTextForBufferRow(0), "  +PrOg aqua urs:1");
   });
 });

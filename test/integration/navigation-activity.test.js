@@ -1,14 +1,16 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
 describe("Navigation Panel command activity", () => {
   let tree, controller, headers, reveal;
 
-  beforeEach(async () => {
-    const main = (await lumine.packages.activatePackage(path.join(__dirname, ".."))).mainModule;
+  beforeEach(async (t) => {
+    const main = (await lumine.packages.activatePackage(path.join(__dirname, "../.."))).mainModule;
     tree = main.getNavigationTree();
     tree.element.style.cssText = "position:absolute;left:20px;top:20px;width:280px;height:240px";
     tree.refs.navigationScroller.style.cssText = "height:180px;flex:none;overflow:auto";
-    jasmine.attachToDOM(tree.element);
+    globalThis.attachToDOM(tree.element);
     headers = Array.from({ length: 30 }, (_, index) => ({
       id: `activity-${index}`,
       text: `Section ${index}`,
@@ -34,7 +36,7 @@ describe("Navigation Panel command activity", () => {
       { description: "Navigation Panel transient overlay" },
     );
     controller.activity.clear();
-    reveal = spyOn(lumine.scrollbars, "reveal").and.callThrough();
+    reveal = t.mock.method(lumine.scrollbars, "reveal");
   });
 
   afterEach(async () => {
@@ -58,29 +60,29 @@ describe("Navigation Panel command activity", () => {
     incomplete.outlineStatus = { complete: false, omittedRows: 1 };
     for (const outline of [incomplete, headers]) {
       await tree.update(outline, { synchronous: true });
-      expect(tree.refs.navigationScroller).toBe(scroller);
+      assert.equal(tree.refs.navigationScroller, scroller);
       scroller.scrollTop = 0;
       await lumine.commands.dispatch(scroller, "core:scroll-down");
-      expect(scroller.scrollTop).toBeGreaterThan(0);
+      assert.ok(scroller.scrollTop > 0);
     }
   });
 
-  it("stops a pending step when the next selected header is already visible", async () => {
+  it("stops a pending step when the next selected header is already visible", async (t) => {
     lumine.config.set("editor.smoothScrolling", true);
     const blocks = selectVisibleLeaf();
     const scroller = tree.refs.navigationScroller;
     const media = window.matchMedia.bind(window);
-    spyOn(window, "matchMedia").and.callFake((query) =>
+    t.mock.method(window, "matchMedia", (query) =>
       query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
     );
     lumine.commands.dispatch(scroller, "core:scroll-down");
     const finished = tree.scrollNavigation.finished;
-    expect(tree.scrollNavigation.active).toBeTrue();
+    assert.equal(tree.scrollNavigation.active, true);
     lumine.commands.dispatch(scroller, "navigation-panel:select-next-header");
-    expect(tree.scrollNavigation.active).toBeFalse();
+    assert.equal(tree.scrollNavigation.active, false);
     await finished;
-    expect(tree.getVisibleSelectedHeaderBlock()).toBe(blocks[2]);
-    expect(scroller.scrollTop).toBe(0);
+    assert.equal(tree.getVisibleSelectedHeaderBlock(), blocks[2]);
+    assert.ok(scroller.scrollTop === 0);
   });
 
   it("reveals its overlay when the next selected row is already visible", () => {
@@ -89,14 +91,17 @@ describe("Navigation Panel command activity", () => {
     const before = scroller.scrollTop;
     const bounds = scroller.getBoundingClientRect();
     const target = blocks[2].getBoundingClientRect();
-    expect(target.top).toBeGreaterThanOrEqual(bounds.top);
-    expect(target.bottom).toBeLessThanOrEqual(bounds.bottom);
-    expect(controller.activity.active).toBeFalse();
+    assert.ok(target.top >= bounds.top);
+    assert.ok(target.bottom <= bounds.bottom);
+    assert.equal(controller.activity.active, false);
     lumine.commands.dispatch(scroller, "navigation-panel:select-next-header");
-    expect(tree.getVisibleSelectedHeaderBlock()).toBe(blocks[2]);
-    expect(scroller.scrollTop).toBe(before);
-    expect(reveal).toHaveBeenCalledOnceWith(scroller);
-    expect(controller.activity.active).toBeTrue();
+    assert.equal(tree.getVisibleSelectedHeaderBlock(), blocks[2]);
+    assert.equal(scroller.scrollTop, before);
+    assert.deepEqual(
+      reveal.mock.calls.map((call) => call.arguments),
+      [[scroller]],
+    );
+    assert.equal(controller.activity.active, true);
   });
 
   for (const direction of ["collapse", "expand"]) {
@@ -105,10 +110,13 @@ describe("Navigation Panel command activity", () => {
       const scroller = tree.refs.navigationScroller;
       const before = scroller.scrollTop;
       lumine.commands.dispatch(scroller, `navigation-panel:${direction}-selected-header`);
-      expect(tree.getSelectableHeaderBlocks()).toEqual(blocks);
-      expect(scroller.scrollTop).toBe(before);
-      expect(reveal).toHaveBeenCalledOnceWith(scroller);
-      expect(controller.activity.active).toBeTrue();
+      assert.deepEqual(tree.getSelectableHeaderBlocks(), blocks);
+      assert.equal(scroller.scrollTop, before);
+      assert.deepEqual(
+        reveal.mock.calls.map((call) => call.arguments),
+        [[scroller]],
+      );
+      assert.equal(controller.activity.active, true);
     });
   }
 
@@ -118,12 +126,15 @@ describe("Navigation Panel command activity", () => {
     ["open-selected-header-add-cursor", "openSelectedHeader"],
     ["clear", "clearQuery"],
   ]) {
-    it(`reports handled ${command} through its command boundary`, () => {
-      const handler = spyOn(tree, method);
+    it(`reports handled ${command} through its command boundary`, (t) => {
+      const handler = t.mock.method(tree, method, () => {});
       lumine.commands.dispatch(tree.refs.navigationScroller, `navigation-panel:${command}`);
-      expect(handler).toHaveBeenCalledTimes(1);
-      expect(reveal).toHaveBeenCalledOnceWith(tree.refs.navigationScroller);
-      expect(controller.activity.active).toBeTrue();
+      assert.equal(handler.mock.callCount(), 1);
+      assert.deepEqual(
+        reveal.mock.calls.map((call) => call.arguments),
+        [[tree.refs.navigationScroller]],
+      );
+      assert.equal(controller.activity.active, true);
     });
   }
 
@@ -135,14 +146,14 @@ describe("Navigation Panel command activity", () => {
       tree.refs.navigationScroller,
       "navigation-panel:toggle-search-focus",
     );
-    expect(tree.refs.searchEditor.element.contains(document.activeElement)).toBeTrue();
+    assert.equal(tree.refs.searchEditor.element.contains(document.activeElement), true);
     await lumine.commands.dispatch(
       tree.refs.searchEditor.element,
       "navigation-panel:toggle-search-focus",
     );
-    expect(document.activeElement).toBe(tree.refs.navigationScroller);
-    expect(reveal).not.toHaveBeenCalled();
-    expect(controller.activity.active).toBeFalse();
+    assert.equal(document.activeElement, tree.refs.navigationScroller);
+    assert.equal(reveal.mock.callCount(), 0);
+    assert.equal(controller.activity.active, false);
   });
 
   it("does not turn ordinary search typing or a non-navigation command into activity", async () => {
@@ -153,8 +164,8 @@ describe("Navigation Panel command activity", () => {
     );
     lumine.commands.dispatch(tree.element, "navigation-panel:search-bar-toggle");
     await tree.update(headers);
-    expect(reveal).not.toHaveBeenCalled();
-    expect(controller.activity.active).toBeFalse();
+    assert.equal(reveal.mock.callCount(), 0);
+    assert.equal(controller.activity.active, false);
   });
 
   it("keeps automatic header tracking and selection restoration quiet", () => {
@@ -163,14 +174,14 @@ describe("Navigation Panel command activity", () => {
     const before = tree.refs.navigationScroller.scrollTop;
     tree.scrollToCurrent();
     tree.restoreSelectedHeaderAtIndex();
-    expect(tree.refs.navigationScroller.scrollTop).toBe(before);
-    expect(reveal).not.toHaveBeenCalled();
-    expect(controller.activity.active).toBeFalse();
+    assert.equal(tree.refs.navigationScroller.scrollTop, before);
+    assert.equal(reveal.mock.callCount(), 0);
+    assert.equal(controller.activity.active, false);
   });
 
   it("ignores an unmatched navigation command outside the panel", () => {
     lumine.commands.dispatch(document.body, "navigation-panel:select-next-header");
-    expect(reveal).not.toHaveBeenCalled();
-    expect(controller.activity.active).toBeFalse();
+    assert.equal(reveal.mock.callCount(), 0);
+    assert.equal(controller.activity.active, false);
   });
 });

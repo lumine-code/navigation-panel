@@ -1,31 +1,32 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 const { Disposable } = require("lumine");
 
 describe("adapter outline initialization", () => {
   let main, tree, scroller, leases, items, animate;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
-    main = (await lumine.packages.activatePackage(path.resolve(__dirname, ".."))).mainModule;
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    main = (await lumine.packages.activatePackage(path.resolve(__dirname, "../.."))).mainModule;
     tree = main.getNavigationTree();
-    attachTree();
+    attachTree(t);
     const media = window.matchMedia.bind(window);
-    spyOn(window, "matchMedia").and.callFake((query) =>
+    t.mock.method(window, "matchMedia", (query) =>
       query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
     );
     leases = [];
     items = [];
   });
 
-  function attachTree() {
+  function attachTree(t) {
     tree.visibility = 1;
-    jasmine.attachToDOM(tree.element);
+    globalThis.attachToDOM(tree.element);
     tree.element.style.cssText = "height: 240px; width: 320px;";
     scroller = tree.refs.navigationScroller;
     scroller.style.cssText =
       "position: relative; display: block; flex: none; height: 180px; overflow: auto;";
-    animate = spyOn(tree, "animateScrollTo").and.callThrough();
+    animate = t.mock.method(tree, "animateScrollTo");
   }
 
   afterEach(async () => {
@@ -65,14 +66,14 @@ describe("adapter outline initialization", () => {
     }));
   }
 
-  function attach(initialHeaders, options = {}) {
+  function attach(t, initialHeaders, options = {}) {
     const item = {
       element: document.createElement("div"),
       getTitle: () => "Adapter document",
       canCopy: () => false,
     };
     let publish;
-    const stopped = jasmine.createSpy("stop observing headers");
+    const stopped = t.mock.fn();
     leases.push(
       main.consumeNavigationAdapter({
         handlesItem: (candidate) => candidate === item,
@@ -101,20 +102,20 @@ describe("adapter outline initialization", () => {
 
   function expectCurrentRevealed(text) {
     const current = scroller.querySelector(".navigation-block.current");
-    expect(current?.textContent.trim()).toBe(text);
-    expect(scroller.scrollTop).toBeGreaterThan(0);
+    assert.equal(current?.textContent.trim(), text);
+    assert.ok(scroller.scrollTop > 0);
     const top = current.offsetTop - scroller.scrollTop;
-    expect(top).toBeGreaterThanOrEqual(scroller.clientHeight * 0.15 - 1);
-    expect(top).toBeLessThanOrEqual(scroller.clientHeight * 0.85 + 1);
+    assert.ok(top >= scroller.clientHeight * 0.15 - 1);
+    assert.ok(top <= scroller.clientHeight * 0.85 + 1);
   }
 
-  it("positions partial outlines immediately until loading ends, then follows later movement smoothly", async () => {
-    const source = attach([], { loading: true });
+  it("positions partial outlines immediately until loading ends, then follows later movement smoothly", async (t) => {
+    const source = attach(t, [], { loading: true });
     await settle();
-    expect(tree.element.querySelector("[role=status]").textContent).toBe("Loading headings…");
+    assert.equal(tree.element.querySelector("[role=status]").textContent, "Loading headings…");
     source.publish(headers());
     await settle();
-    expect(tree.element.querySelector(".dock-loading")).toBeNull();
+    assert.equal(tree.element.querySelector(".dock-loading"), null);
     source.publish(null, {
       stateChanges: [{ path: [32], currentCount: 1, stackCount: 1 }],
     });
@@ -125,7 +126,7 @@ describe("adapter outline initialization", () => {
     expectCurrentRevealed("Section 70");
     source.publish(null, { loading: false, stateChanges: [] });
     await settle();
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(animate.mock.callCount(), 0);
 
     source.publish(null, {
       stateChanges: [
@@ -133,12 +134,12 @@ describe("adapter outline initialization", () => {
         { path: [4], currentCount: 1, stackCount: 1 },
       ],
     });
-    expect(animate).toHaveBeenCalled();
+    assert.ok(animate.mock.callCount() > 0);
   });
 
-  it("reveals a deep current descendant after automatic expansion without animating the first outline", async () => {
+  it("reveals a deep current descendant after automatic expansion without animating the first outline", async (t) => {
     tree.visibility = 2;
-    const source = attach(headers(-1, true), { loading: true });
+    const source = attach(t, headers(-1, true), { loading: true });
     await settle();
     source.publish(null, {
       loading: false,
@@ -153,59 +154,59 @@ describe("adapter outline initialization", () => {
     );
     await settle();
     expectCurrentRevealed("Section 70 leaf");
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(animate.mock.callCount(), 0);
   });
 
-  it("cancels the previous source's movement and ignores its late publications", async () => {
-    const first = attach(headers(70));
+  it("cancels the previous source's movement and ignores its late publications", async (t) => {
+    const first = attach(t, headers(70));
     await settle();
     expectCurrentRevealed("Section 70");
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(animate.mock.callCount(), 0);
     first.publish(null, {
       stateChanges: [
         { path: [70], currentCount: 0, stackCount: 0 },
         { path: [2], currentCount: 1, stackCount: 1 },
       ],
     });
-    expect(animate).toHaveBeenCalled();
-    animate.calls.reset();
+    assert.ok(animate.mock.callCount() > 0);
+    animate.mock.resetCalls();
 
-    const second = attach(headers(62, false, "Replacement"), { loading: true });
+    const second = attach(t, headers(62, false, "Replacement"), { loading: true });
     first.publish(headers(1));
     second.publish(null, { loading: false, stateChanges: [] });
     await settle();
-    expect(first.stopped).toHaveBeenCalledTimes(1);
+    assert.equal(first.stopped.mock.callCount(), 1);
     expectCurrentRevealed("Replacement 62");
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(animate.mock.callCount(), 0);
     const top = scroller.scrollTop;
     first.publish(headers(0), { loading: false });
     await settle();
     expectCurrentRevealed("Replacement 62");
-    expect(scroller.scrollTop).toBe(top);
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(scroller.scrollTop, top);
+    assert.equal(animate.mock.callCount(), 0);
   });
 
-  it("positions a recreated panel immediately after receiving a complete synchronous snapshot", async () => {
+  it("positions a recreated panel immediately after receiving a complete synchronous snapshot", async (t) => {
     await tree.destroy();
-    attach(headers(70));
+    attach(t, headers(70));
     tree = main.getNavigationTree();
-    attachTree();
+    attachTree(t);
 
     await settle();
 
     expectCurrentRevealed("Section 70");
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(animate.mock.callCount(), 0);
   });
 
-  it("does not carry an unused navigation-click scroll skip into the next document", async () => {
-    attach(headers(70));
+  it("does not carry an unused navigation-click scroll skip into the next document", async (t) => {
+    attach(t, headers(70));
     await settle();
     scroller.querySelector(".navigation-block.current .navigation-text").click();
-    attach(headers(5, false, "Replacement"));
+    attach(t, headers(5, false, "Replacement"));
 
     await settle();
 
     expectCurrentRevealed("Replacement 5");
-    expect(animate).not.toHaveBeenCalled();
+    assert.equal(animate.mock.callCount(), 0);
   });
 });

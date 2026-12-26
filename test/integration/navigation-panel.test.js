@@ -1,13 +1,16 @@
+const { describe, beforeEach, it, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const { Disposable } = require("lumine");
 
 // Activate by path: resolving by name would need this checkout linked into
 // ~/.lumine/packages-dev first.
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 function getTextEditorHeaders(editor) {
-  const { captureEditorSnapshot, createScanner } = require("../lib/editor-snapshot");
+  const { captureEditorSnapshot, createScanner } = require("../../lib/editor-snapshot");
   return createScanner(captureEditorSnapshot(editor))?.getHeaders() ?? null;
 }
 
@@ -34,7 +37,7 @@ describe("navigation-panel", () => {
 
   beforeEach(async () => {
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     const pkg = await lumine.packages.activatePackage(packageRoot);
     mainModule = pkg.mainModule;
   });
@@ -45,11 +48,17 @@ describe("navigation-panel", () => {
     const panelCommands = lumine.commands.findCommands({
       target: mainModule.getNavigationTree().element,
     });
-    expect(workspaceCommands.some(({ name }) => name === command)).toBe(false);
-    expect(panelCommands.some(({ name }) => name === command)).toBe(true);
+    assert.equal(
+      workspaceCommands.some(({ name }) => name === command),
+      false,
+    );
+    assert.equal(
+      panelCommands.some(({ name }) => name === command),
+      true,
+    );
   });
 
-  it("keeps the reading position on Unfold All unless folds were removed", async () => {
+  it("keeps the reading position on Unfold All unless folds were removed", async (t) => {
     const grammarPackage = await lumine.packages.activatePackage("language-javascript");
     await grammarPackage.resourceLoadPromise;
     const editor = await lumine.workspace.open();
@@ -70,27 +79,27 @@ describe("navigation-panel", () => {
       const scrollTop = component.pixelPositionAfterBlocksForRow(row) + 2.5;
       element.setScrollTop(scrollTop);
       component.updateSync();
-      expect(element.getScrollTop()).toBe(scrollTop);
+      assert.equal(element.getScrollTop(), scrollTop);
 
       const command = "navigation-panel:unfold-all";
-      expect(lumine.commands.canDispatch(workspaceElement, command)).toBeTrue();
+      assert.equal(lumine.commands.canDispatch(workspaceElement, command), true);
       const unfoldAll = () => lumine.commands.dispatch(workspaceElement, command);
-      const revealCursor = spyOn(editor, "scrollToCursorPosition").and.callThrough();
+      const revealCursor = t.mock.method(editor, "scrollToCursorPosition");
       await unfoldAll();
       component.updateSync();
-      expect(element.getScrollTop()).toBe(scrollTop);
-      expect(revealCursor).not.toHaveBeenCalled();
+      assert.equal(element.getScrollTop(), scrollTop);
+      assert.equal(revealCursor.mock.callCount(), 0);
 
       editor.foldBufferRange([
         [140, 0],
         [144, 0],
       ]);
-      expect(editor.isFoldedAtBufferRow(142)).toBeTrue();
+      assert.equal(editor.isFoldedAtBufferRow(142), true);
       await unfoldAll();
       component.updateSync();
-      expect(editor.isFoldedAtBufferRow(142)).toBeFalse();
-      expect(revealCursor).toHaveBeenCalledTimes(1);
-      expect(element.getScrollTop()).toBeLessThan(scrollTop);
+      assert.equal(editor.isFoldedAtBufferRow(142), false);
+      assert.equal(revealCursor.mock.callCount(), 1);
+      assert.ok(element.getScrollTop() < scrollTop);
     } finally {
       editor.destroy();
     }
@@ -100,32 +109,33 @@ describe("navigation-panel", () => {
     const tree = mainModule.getNavigationTree();
     const state = (command) => lumine.commands.getCommandState(command, { target: tree.element });
     tree.categoriesChange(["info"], true);
-    expect(state("navigation-panel:info-toggle")).toEqual({ type: "checkbox", checked: true });
+    assert.deepEqual(state("navigation-panel:info-toggle"), { type: "checkbox", checked: true });
     tree.categoriesChange(["info"], false);
-    expect(state("navigation-panel:info-toggle")).toEqual({ type: "checkbox", checked: false });
-    expect(state("navigation-panel:categories-toggle")).toBeNull();
-    expect(
+    assert.deepEqual(state("navigation-panel:info-toggle"), { type: "checkbox", checked: false });
+    assert.equal(state("navigation-panel:categories-toggle"), null);
+    assert.equal(
       lumine.commands.getCommandState("navigation-panel:info-toggle", { target: workspaceElement }),
-    ).toBeNull();
+      null,
+    );
 
     lumine.commands.dispatch(tree.element, "navigation-panel:expand-mode");
-    expect(state("navigation-panel:expand-mode")).toEqual({ type: "radio", checked: true });
-    expect(state("navigation-panel:collapse-mode")).toEqual({ type: "radio", checked: false });
-    expect(state("navigation-panel:auto-collapse")).toEqual({ type: "radio", checked: false });
+    assert.deepEqual(state("navigation-panel:expand-mode"), { type: "radio", checked: true });
+    assert.deepEqual(state("navigation-panel:collapse-mode"), { type: "radio", checked: false });
+    assert.deepEqual(state("navigation-panel:auto-collapse"), { type: "radio", checked: false });
     lumine.commands.dispatch(tree.element, "navigation-panel:auto-collapse");
-    expect(state("navigation-panel:expand-mode").checked).toBe(false);
-    expect(state("navigation-panel:auto-collapse").checked).toBe(true);
+    assert.equal(state("navigation-panel:expand-mode").checked, false);
+    assert.equal(state("navigation-panel:auto-collapse").checked, true);
   });
 
   it("puts the configured default side first", () => {
     const tree = mainModule.getNavigationTree();
     lumine.config.set("navigation-panel.panel.defaultSide", "left");
-    expect(tree.getDefaultLocation()).toBe("left");
-    expect(tree.getAllowedLocations()).toEqual(["left", "right"]);
+    assert.equal(tree.getDefaultLocation(), "left");
+    assert.deepEqual(tree.getAllowedLocations(), ["left", "right"]);
 
     lumine.config.set("navigation-panel.panel.defaultSide", "right");
-    expect(tree.getDefaultLocation()).toBe("right");
-    expect(tree.getAllowedLocations()).toEqual(["right", "left"]);
+    assert.equal(tree.getDefaultLocation(), "right");
+    assert.deepEqual(tree.getAllowedLocations(), ["right", "left"]);
   });
 
   it("shows an empty body when category filters hide every header and restores their rows", async () => {
@@ -146,13 +156,13 @@ describe("navigation-panel", () => {
     await pollUntil(
       () => tree.element.querySelector(".panel-empty-state")?.textContent === "No results",
     );
-    expect(tree.element.querySelector(".navigation-block")).toBeNull();
+    assert.equal(tree.element.querySelector(".navigation-block"), null);
     tree.categoriesChange(["standard"], true);
     await pollUntil(() => tree.element.querySelector(".navigation-block"));
-    expect(tree.element.querySelector(".panel-empty-state")).toBeNull();
+    assert.equal(tree.element.querySelector(".panel-empty-state"), null);
   });
 
-  function createFakeAdapterSetup() {
+  function createFakeAdapterSetup(t) {
     const fakeItem = {
       canCopy: () => false,
       element: document.createElement("div"),
@@ -182,7 +192,7 @@ describe("navigation-panel", () => {
         children: [],
       },
     ];
-    const navigateTo = jasmine.createSpy("navigateTo");
+    const navigateTo = t.mock.fn();
     const adapter = {
       handlesItem: (item) => item === fakeItem,
       observeHeaders: (item, callback) => {
@@ -195,50 +205,50 @@ describe("navigation-panel", () => {
   }
 
   describe("workspace serialization", () => {
-    it("restores one tree and wires adapters delivered after restoration", async () => {
+    it("restores one tree and wires adapters delivered after restoration", async (t) => {
       await lumine.packages.deactivatePackage("navigation-panel");
       const pack = lumine.packages.getLoadedPackage("navigation-panel");
       mainModule = pack.mainModule;
-      const initialize = spyOn(mainModule, "initialize").and.callThrough();
-      const deserialize = spyOn(mainModule, "deserializeNavigationTree").and.callThrough();
-      const activate = spyOn(mainModule, "activate").and.callThrough();
+      const initialize = t.mock.method(mainModule, "initialize");
+      const deserialize = t.mock.method(mainModule, "deserializeNavigationTree");
+      const activate = t.mock.method(mainModule, "activate");
       const state = { deserializer: "navigation-panel/NavigationTree" };
       const restored = lumine.deserializers.deserialize(state);
 
-      expect(restored.serialize()).toEqual(state);
-      expect(mainModule.getNavigationTree()).toBe(restored);
-      expect(lumine.deserializers.deserialize(restored.serialize())).toBe(restored);
-      expect(initialize.calls.count()).toBe(1);
-      expect(deserialize.calls.count()).toBe(2);
+      assert.deepEqual(restored.serialize(), state);
+      assert.equal(mainModule.getNavigationTree(), restored);
+      assert.equal(lumine.deserializers.deserialize(restored.serialize()), restored);
+      assert.equal(initialize.mock.callCount(), 1);
+      assert.equal(deserialize.mock.callCount(), 2);
       // The restored tree is a facade created before the initial package batch;
       // the live activation hook runs when the normal bootstrap reaches it.
-      expect(activate).not.toHaveBeenCalled();
+      assert.equal(activate.mock.callCount(), 0);
 
       await lumine.packages.activatePackage(packageRoot);
-      expect(initialize.calls.count()).toBe(1);
-      expect(activate.calls.count()).toBe(1);
-      expect(mainModule.navigationTree).toBe(restored);
+      assert.equal(initialize.mock.callCount(), 1);
+      assert.equal(activate.mock.callCount(), 1);
+      assert.equal(mainModule.navigationTree, restored);
 
-      const { fakeItem, adapter } = createFakeAdapterSetup();
+      const { fakeItem, adapter } = createFakeAdapterSetup(t);
       mainModule.consumeNavigationAdapter(adapter);
       const pane = lumine.workspace.getCenter().getActivePane();
       pane.addItem(fakeItem);
       pane.activateItem(fakeItem);
 
       await pollUntil(() => restored.element.querySelectorAll(".navigation-text").length === 3);
-      expect(mainModule.navigationTree).toBe(restored);
+      assert.equal(mainModule.navigationTree, restored);
 
       restored.destroy();
-      expect(mainModule.navigationTree).toBeNull();
+      assert.equal(mainModule.navigationTree, null);
       const reopened = lumine.deserializers.deserialize(state);
-      expect(reopened).not.toBe(restored);
-      expect(mainModule.getNavigationTree()).toBe(reopened);
+      assert.notEqual(reopened, restored);
+      assert.equal(mainModule.getNavigationTree(), reopened);
     });
   });
 
   describe("navigation.adapter consumption", () => {
-    it("renders outline entries provided by an adapter", async () => {
-      const { fakeItem, adapter } = createFakeAdapterSetup();
+    it("renders outline entries provided by an adapter", async (t) => {
+      const { fakeItem, adapter } = createFakeAdapterSetup(t);
       mainModule.consumeNavigationAdapter(adapter);
 
       const pane = lumine.workspace.getCenter().getActivePane();
@@ -252,11 +262,11 @@ describe("navigation-panel", () => {
       const texts = Array.from(treeElement.querySelectorAll(".navigation-text")).map((el) =>
         el.textContent.trim(),
       );
-      expect(texts).toEqual(["Chapter One", "Section A", "Chapter Two"]);
+      assert.deepEqual(texts, ["Chapter One", "Section A", "Chapter Two"]);
     });
 
-    it("updates traced visibility without rebuilding the outline tree", async () => {
-      const { fakeItem, adapter } = createFakeAdapterSetup();
+    it("updates traced visibility without rebuilding the outline tree", async (t) => {
+      const { fakeItem, adapter } = createFakeAdapterSetup(t);
       mainModule.consumeNavigationAdapter(adapter);
       const pane = lumine.workspace.getCenter().getActivePane();
       pane.addItem(fakeItem);
@@ -264,22 +274,22 @@ describe("navigation-panel", () => {
       mainModule.open();
       const tree = mainModule.navigationTree;
       await pollUntil(() => tree.element.querySelectorAll(".navigation-block").length === 3);
-      const update = spyOn(tree, "update").and.callThrough();
-      const scrollToCurrent = spyOn(tree, "scrollToCurrent");
+      const update = t.mock.method(tree, "update");
+      const scrollToCurrent = t.mock.method(tree, "scrollToCurrent", () => {});
 
       mainModule.updateAdapterHeaders(null, {
         scrollDirection: 10,
         visibilityChanges: [{ path: [0], visibility: 1 }],
       });
 
-      expect(update).not.toHaveBeenCalled();
-      expect(scrollToCurrent).toHaveBeenCalled();
-      expect(mainModule.headers[0].visibility).toBe(1);
-      expect(tree.element.querySelector(".navigation-block").classList).toContain("visible");
+      assert.equal(update.mock.callCount(), 0);
+      assert.ok(scrollToCurrent.mock.callCount() > 0);
+      assert.equal(mainModule.headers[0].visibility, 1);
+      assert.ok(tree.element.querySelector(".navigation-block").classList.contains("visible"));
     });
 
-    it("updates traced search results without a full tree render", async () => {
-      const { fakeItem, adapter } = createFakeAdapterSetup();
+    it("updates traced search results without a full tree render", async (t) => {
+      const { fakeItem, adapter } = createFakeAdapterSetup(t);
       mainModule.consumeNavigationAdapter(adapter);
       const pane = lumine.workspace.getCenter().getActivePane();
       pane.addItem(fakeItem);
@@ -294,23 +304,23 @@ describe("navigation-panel", () => {
           tree.searches?.length === 2 &&
           tree.element.querySelectorAll(".navigation-block").length === 2,
       );
-      const update = spyOn(tree, "update").and.callThrough();
-      const scrollToCurrent = spyOn(tree, "scrollToCurrent");
+      const update = t.mock.method(tree, "update");
+      const scrollToCurrent = t.mock.method(tree, "scrollToCurrent", () => {});
 
       mainModule.updateAdapterHeaders(null, {
         scrollDirection: 10,
         visibilityChanges: [{ path: [0], visibility: 1 }],
       });
 
-      expect(update).not.toHaveBeenCalled();
-      expect(scrollToCurrent).toHaveBeenCalled();
-      expect(tree.searches[0].sourceItem).toBe(mainModule.headers[0]);
-      expect(tree.searches[0].visibility).toBe(1);
-      expect(tree.element.querySelector(".navigation-block").classList).toContain("visible");
+      assert.equal(update.mock.callCount(), 0);
+      assert.ok(scrollToCurrent.mock.callCount() > 0);
+      assert.equal(tree.searches[0].sourceItem, mainModule.headers[0]);
+      assert.equal(tree.searches[0].visibility, 1);
+      assert.ok(tree.element.querySelector(".navigation-block").classList.contains("visible"));
     });
 
-    it("navigates through the adapter when an entry is clicked", async () => {
-      const { fakeItem, adapter, navigateTo } = createFakeAdapterSetup();
+    it("navigates through the adapter when an entry is clicked", async (t) => {
+      const { fakeItem, adapter, navigateTo } = createFakeAdapterSetup(t);
       mainModule.consumeNavigationAdapter(adapter);
 
       const pane = lumine.workspace.getCenter().getActivePane();
@@ -324,14 +334,14 @@ describe("navigation-panel", () => {
       const entries = treeElement.querySelectorAll(".navigation-text");
       entries[2].dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
-      expect(navigateTo).toHaveBeenCalled();
-      const [calledItem, calledHeader] = navigateTo.calls.mostRecent().args;
-      expect(calledItem).toBe(fakeItem);
-      expect(calledHeader.text).toBe("Chapter Two");
+      assert.ok(navigateTo.mock.callCount() > 0);
+      const [calledItem, calledHeader] = navigateTo.mock.calls.at(-1).arguments;
+      assert.equal(calledItem, fakeItem);
+      assert.equal(calledHeader.text, "Chapter Two");
     });
 
-    it("clears the outline when the active item has no adapter", async () => {
-      const { fakeItem, adapter } = createFakeAdapterSetup();
+    it("clears the outline when the active item has no adapter", async (t) => {
+      const { fakeItem, adapter } = createFakeAdapterSetup(t);
       mainModule.consumeNavigationAdapter(adapter);
 
       const pane = lumine.workspace.getCenter().getActivePane();
@@ -347,23 +357,23 @@ describe("navigation-panel", () => {
       pane.addItem(plainItem);
       pane.activateItem(plainItem);
 
-      expect(mainModule.headers).toBeNull();
+      assert.equal(mainModule.headers, null);
     });
 
-    it("reads the heading-depth limit once per tree build", () => {
-      const { AdapterManager } = require("../lib/adapter-manager");
+    it("reads the heading-depth limit once per tree build", (t) => {
+      const { AdapterManager } = require("../../lib/adapter-manager");
       const manager = new AdapterManager();
-      const { fakeItem, headers, adapter } = createFakeAdapterSetup();
+      const { fakeItem, headers, adapter } = createFakeAdapterSetup(t);
       manager.active = adapter;
-      const configGet = spyOn(lumine.config, "get").and.callThrough();
+      const configGet = t.mock.method(lumine.config, "get");
 
       const built = manager.buildHeaders(headers, fakeItem);
 
-      const depthReads = configGet.calls
-        .allArgs()
+      const depthReads = configGet.mock.calls
+        .map((call) => call.arguments)
         .filter(([key]) => key === "navigation-panel.editor.maxHeadingDepth");
-      expect(depthReads.length).toBe(1);
-      expect(built[0].children[0].text).toBe("Section A");
+      assert.equal(depthReads.length, 1);
+      assert.equal(built[0].children[0].text, "Section A");
     });
   });
 
@@ -391,66 +401,66 @@ describe("navigation-panel", () => {
       await pollUntil(() => mainModule.editor === editor && mainModule.headers?.length === 1000);
     });
 
-    it("activates a focused destination through the workspace before moving its cursor", async () => {
-      const open = spyOn(lumine.workspace, "open").and.callThrough();
+    it("activates a focused destination through the workspace before moving its cursor", async (t) => {
+      const open = t.mock.method(lumine.workspace, "open");
 
       await mainModule.builtinEditorAdapter.navigateTo(editor, {
         startPoint: { row: 6, column: 0 },
       });
 
-      const [opened, options] = open.calls.mostRecent().args;
-      expect(opened).toBe(editor);
-      expect(options.pane).toBe(lumine.workspace.paneForItem(editor));
-      expect(options.searchAllPanes).toBe(true);
-      expect(options.signal.aborted).toBe(false);
-      expect(editor.getCursorBufferPosition()).toEqual([6, 0]);
+      const [opened, options] = open.mock.calls.at(-1).arguments;
+      assert.equal(opened, editor);
+      assert.equal(options.pane, lumine.workspace.paneForItem(editor));
+      assert.equal(options.searchAllPanes, true);
+      assert.equal(options.signal.aborted, false);
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [6, 0]);
     });
 
-    it("publishes bulk cursor additions and removals once", async () => {
-      const updateHeaders = spyOn(mainModule, "updateAdapterHeaders");
+    it("publishes bulk cursor additions and removals once", async (t) => {
+      const updateHeaders = t.mock.method(mainModule, "updateAdapterHeaders", () => {});
 
       editor.setSelectedBufferRanges(cursorRanges());
       await Promise.resolve();
-      expect(updateHeaders.calls.count()).toBe(1);
+      assert.equal(updateHeaders.mock.callCount(), 1);
 
-      updateHeaders.calls.reset();
+      updateHeaders.mock.resetCalls();
       editor.consolidateSelections();
       await Promise.resolve();
-      expect(updateHeaders.calls.count()).toBe(1);
+      assert.equal(updateHeaders.mock.callCount(), 1);
     });
 
-    it("ignores cursor bursts within sections and publishes section changes once", async () => {
+    it("ignores cursor bursts within sections and publishes section changes once", async (t) => {
       editor.setSelectedBufferRanges(cursorRanges());
       await Promise.resolve();
       const observer = mainModule.builtinEditorAdapter.activeObserver;
-      const clearCursorItems = spyOn(observer, "clearCursorItems").and.callThrough();
-      const findCursorItems = spyOn(observer, "findCursorItems").and.callThrough();
-      const updateHeaders = spyOn(mainModule, "updateAdapterHeaders");
+      const clearCursorItems = t.mock.method(observer, "clearCursorItems");
+      const findCursorItems = t.mock.method(observer, "findCursorItems");
+      const updateHeaders = t.mock.method(mainModule, "updateAdapterHeaders", () => {});
 
       editor.selectRight();
       await Promise.resolve();
       editor.selectLeft();
       await Promise.resolve();
-      expect(updateHeaders).not.toHaveBeenCalled();
-      expect(clearCursorItems).not.toHaveBeenCalled();
-      expect(findCursorItems).not.toHaveBeenCalled();
+      assert.equal(updateHeaders.mock.callCount(), 0);
+      assert.equal(clearCursorItems.mock.callCount(), 0);
+      assert.equal(findCursorItems.mock.callCount(), 0);
 
       editor.selectDown();
       await Promise.resolve();
-      expect(updateHeaders).not.toHaveBeenCalled();
-      expect(clearCursorItems.calls.count()).toBe(1000);
-      expect(findCursorItems.calls.count()).toBe(1000);
-      expect(editor.getCursors().length).toBe(1000);
+      assert.equal(updateHeaders.mock.callCount(), 0);
+      assert.equal(clearCursorItems.mock.callCount(), 1000);
+      assert.equal(findCursorItems.mock.callCount(), 1000);
+      assert.equal(editor.getCursors().length, 1000);
 
       editor.selectDown();
       await Promise.resolve();
-      expect(updateHeaders.calls.count()).toBe(1);
-      expect(editor.getCursors().length).toBe(1000);
+      assert.equal(updateHeaders.mock.callCount(), 1);
+      assert.equal(editor.getCursors().length, 1000);
     });
   });
 
-  it("keeps the final cursor row after a reentrant move", async () => {
-    const { EditorAdapter } = require("../lib/editor-adapter");
+  it("keeps the final cursor row after a reentrant move", async (t) => {
+    const { EditorAdapter } = require("../../lib/editor-adapter");
     const editor = lumine.workspace.buildTextEditor();
     editor.setText("zero\none\ntwo");
     const cursor = editor.getLastCursor();
@@ -460,7 +470,7 @@ describe("navigation-panel", () => {
       movedReentrantly = true;
       cursor.setBufferPosition([2, 0]);
     });
-    const publish = jasmine.createSpy("publish");
+    const publish = t.mock.fn();
     const adapter = new EditorAdapter();
     adapter.observeHeaders(editor, publish);
     const observer = adapter.activeObserver;
@@ -479,15 +489,15 @@ describe("navigation-panel", () => {
       },
     ];
     observer.findCursorItems(cursor, 0);
-    publish.calls.reset();
+    publish.mock.resetCalls();
 
     try {
       cursor.setBufferPosition([1, 0]);
       await Promise.resolve();
 
-      expect(cursor.getBufferPosition()).toEqual([2, 0]);
-      expect(cursor.navigationItems[0].startPoint.row).toBe(2);
-      expect(publish.calls.count()).toBe(1);
+      assert.deepEqual(cursor.getBufferPosition().serialize(), [2, 0]);
+      assert.equal(cursor.navigationItems[0].startPoint.row, 2);
+      assert.equal(publish.mock.callCount(), 1);
     } finally {
       adapter.destroy();
       editor.destroy();
@@ -495,21 +505,23 @@ describe("navigation-panel", () => {
   });
 
   describe("visible-header tracking", () => {
-    function buildObserver({ headers, traceVisible = () => true }) {
-      const { EditorHeaderObserver } = require("../lib/editor-adapter");
+    function buildObserver(t, { headers, traceVisible = () => true }) {
+      const { EditorHeaderObserver } = require("../../lib/editor-adapter");
       const observer = Object.create(EditorHeaderObserver.prototype);
       observer.editor = {
-        getVisibleRowRange: jasmine.createSpy("getVisibleRowRange").and.returnValue([10, 20]),
-        bufferPositionForScreenPosition: jasmine
-          .createSpy("bufferPositionForScreenPosition")
-          .and.callFake(([row]) => ({ row })),
+        getVisibleRowRange: t.mock.fn(
+          ((value) => () => {
+            return value;
+          })([10, 20]),
+        ),
+        bufferPositionForScreenPosition: t.mock.fn(([row]) => ({ row })),
       };
       observer.editorView = {
-        getScrollTop: jasmine.createSpy("getScrollTop").and.returnValue(100),
+        getScrollTop: t.mock.fn(() => 100),
       };
       observer.headers = headers;
       observer.traceVisible = traceVisible;
-      observer.emit = jasmine.createSpy("emit");
+      observer.emit = t.mock.fn();
       observer.lastScrollTop = 0;
       observer.scrollBoundary = null;
       return observer;
@@ -524,70 +536,91 @@ describe("navigation-panel", () => {
       };
     }
 
-    it("does no viewport work while tracing is not visible", () => {
-      const traceVisible = jasmine.createSpy("traceVisible").and.returnValue(false);
-      const observer = buildObserver({ headers: [header(0, 99, 0)], traceVisible });
-      const markVisibleItems = spyOn(observer, "markVisibleItems").and.callThrough();
+    it("does no viewport work while tracing is not visible", (t) => {
+      const traceVisible = t.mock.fn(() => false);
+      const observer = buildObserver(t, { headers: [header(0, 99, 0)], traceVisible });
+      const markVisibleItems = t.mock.method(observer, "markVisibleItems");
 
-      expect(observer.handleVisibleChange()).toBe(false);
-      expect(traceVisible).toHaveBeenCalled();
-      expect(observer.editorView.getScrollTop).not.toHaveBeenCalled();
-      expect(observer.editor.getVisibleRowRange).not.toHaveBeenCalled();
-      expect(markVisibleItems).not.toHaveBeenCalled();
-      expect(observer.emit).not.toHaveBeenCalled();
+      assert.equal(observer.handleVisibleChange(), false);
+      assert.ok(traceVisible.mock.callCount() > 0);
+      assert.equal(observer.editorView.getScrollTop.mock.callCount(), 0);
+      assert.equal(observer.editor.getVisibleRowRange.mock.callCount(), 0);
+      assert.equal(markVisibleItems.mock.callCount(), 0);
+      assert.equal(observer.emit.mock.callCount(), 0);
     });
 
-    it("converts only the viewport bounds regardless of header count", () => {
+    it("converts only the viewport bounds regardless of header count", (t) => {
       const headers = Array.from({ length: 1000 }, (_, row) => header(row));
-      const observer = buildObserver({ headers });
+      const observer = buildObserver(t, { headers });
 
-      expect(observer.markVisibleItems()).toBe(true);
-      expect(observer.editor.getVisibleRowRange.calls.count()).toBe(1);
-      expect(observer.editor.bufferPositionForScreenPosition.calls.count()).toBe(2);
-      expect(observer.editor.bufferPositionForScreenPosition).toHaveBeenCalledWith([10, 0]);
-      expect(observer.editor.bufferPositionForScreenPosition).toHaveBeenCalledWith([20, Infinity]);
-      expect(headers[9].visibility).toBe(0);
-      expect(headers[10].visibility).toBe(1);
-      expect(headers[20].visibility).toBe(1);
-      expect(headers[21].visibility).toBe(0);
+      assert.equal(observer.markVisibleItems(), true);
+      assert.equal(observer.editor.getVisibleRowRange.mock.callCount(), 1);
+      assert.equal(observer.editor.bufferPositionForScreenPosition.mock.callCount(), 2);
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          observer.editor.bufferPositionForScreenPosition.mock.calls,
+          [[10, 0]],
+        ),
+      );
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          observer.editor.bufferPositionForScreenPosition.mock.calls,
+          [[20, Infinity]],
+        ),
+      );
+      assert.ok(headers[9].visibility === 0);
+      assert.equal(headers[10].visibility, 1);
+      assert.equal(headers[20].visibility, 1);
+      assert.ok(headers[21].visibility === 0);
 
-      expect(observer.markVisibleItems()).toBe(false);
-      expect(observer.editor.bufferPositionForScreenPosition.calls.count()).toBe(4);
+      assert.equal(observer.markVisibleItems(), false);
+      assert.equal(observer.editor.bufferPositionForScreenPosition.mock.callCount(), 4);
     });
 
-    it("publishes only when the visible header set changes", () => {
+    it("publishes only when the visible header set changes", (t) => {
       const first = header(0, 49, 1);
       const second = header(50, 99, 0);
-      const observer = buildObserver({ headers: [first, second] });
+      const observer = buildObserver(t, { headers: [first, second] });
 
-      expect(observer.handleVisibleChange()).toBe(false);
-      expect(observer.emit).not.toHaveBeenCalled();
+      assert.equal(observer.handleVisibleChange(), false);
+      assert.equal(observer.emit.mock.callCount(), 0);
 
-      observer.editor.getVisibleRowRange.and.returnValue([60, 70]);
-      observer.editorView.getScrollTop.and.returnValue(600);
-      expect(observer.handleVisibleChange()).toBe(true);
-      expect(first.visibility).toBe(0);
-      expect(second.visibility).toBe(1);
-      expect(observer.emit).toHaveBeenCalledOnceWith({
-        scrollDirection: 500,
-        visibilityChanges: [
-          { path: [0], visibility: 0 },
-          { path: [1], visibility: 1 },
+      observer.editor.getVisibleRowRange.mock.mockImplementation(
+        ((value) => () => {
+          return value;
+        })([60, 70]),
+      );
+      observer.editorView.getScrollTop.mock.mockImplementation(() => 600);
+      assert.equal(observer.handleVisibleChange(), true);
+      assert.ok(first.visibility === 0);
+      assert.equal(second.visibility, 1);
+      assert.deepEqual(
+        observer.emit.mock.calls.map((call) => call.arguments),
+        [
+          [
+            {
+              scrollDirection: 500,
+              visibilityChanges: [
+                { path: [0], visibility: 0 },
+                { path: [1], visibility: 1 },
+              ],
+            },
+          ],
         ],
-      });
+      );
     });
 
-    it("applies visibility-only updates without rebuilding or publishing headers", () => {
+    it("applies visibility-only updates without rebuilding or publishing headers", (t) => {
       const root = header(0, 99, 0);
       const child = header(50, 99, 0);
       root.children.push(child);
       const tree = mainModule.getNavigationTree();
       mainModule.headers = [root];
-      const updateVisibility = spyOn(tree, "updateVisibility");
-      const update = spyOn(tree, "update");
-      const buildHeaders = spyOn(mainModule.adapterManager, "buildHeaders");
-      const markDirty = spyOn(mainModule.navigationList, "markDirty");
-      const published = jasmine.createSpy("published");
+      const updateVisibility = t.mock.method(tree, "updateVisibility", () => {});
+      const update = t.mock.method(tree, "update", () => {});
+      const buildHeaders = t.mock.method(mainModule.adapterManager, "buildHeaders", () => {});
+      const markDirty = t.mock.method(mainModule.navigationList, "markDirty", () => {});
+      const published = t.mock.fn();
       const subscription = mainModule.onDidUpdateHeaders(published);
       const props = {
         scrollDirection: 25,
@@ -597,54 +630,80 @@ describe("navigation-panel", () => {
       try {
         mainModule.updateAdapterHeaders(null, props);
 
-        expect(root.visibility).toBe(0);
-        expect(child.visibility).toBe(1);
-        expect(updateVisibility).toHaveBeenCalledOnceWith([root, child], {
-          ...props,
-          scrollBoundary: null,
-        });
-        expect(update).not.toHaveBeenCalled();
-        expect(buildHeaders).not.toHaveBeenCalled();
-        expect(markDirty).not.toHaveBeenCalled();
-        expect(published).not.toHaveBeenCalled();
+        assert.ok(root.visibility === 0);
+        assert.equal(child.visibility, 1);
+        assert.deepEqual(
+          updateVisibility.mock.calls.map((call) => call.arguments),
+          [
+            [
+              [root, child],
+              {
+                ...props,
+                scrollBoundary: null,
+              },
+            ],
+          ],
+        );
+        assert.equal(update.mock.callCount(), 0);
+        assert.equal(buildHeaders.mock.callCount(), 0);
+        assert.equal(markDirty.mock.callCount(), 0);
+        assert.equal(published.mock.callCount(), 0);
       } finally {
         subscription.dispose();
       }
     });
 
-    it("invalidates cached visibility when tracing is disabled", () => {
+    it("invalidates cached visibility when tracing is disabled", (t) => {
       const first = header(0, 49, 1);
       const second = header(50, 99, 0);
-      const observer = buildObserver({ headers: [first, second] });
+      const observer = buildObserver(t, { headers: [first, second] });
 
-      expect(observer.clearVisibleItems()).toBe(true);
-      expect(first.visibility).toBe(0);
-      expect(second.visibility).toBe(0);
-      expect(observer.markVisibleItems()).toBe(true);
-      expect(first.visibility).toBe(1);
-      expect(second.visibility).toBe(0);
+      assert.equal(observer.clearVisibleItems(), true);
+      assert.ok(first.visibility === 0);
+      assert.ok(second.visibility === 0);
+      assert.equal(observer.markVisibleItems(), true);
+      assert.equal(first.visibility, 1);
+      assert.ok(second.visibility === 0);
     });
 
-    it("traces only while the navigation tree is the visible dock item", () => {
+    it("traces only while the navigation tree is the visible dock item", (t) => {
       lumine.config.set("navigation-panel.panel.traceVisible", true);
       const tree = mainModule.getNavigationTree();
       const pane = { getActiveItem: () => tree };
       const container = { isVisible: () => true };
-      spyOn(lumine.workspace, "paneForItem").and.returnValue(pane);
-      spyOn(lumine.workspace, "paneContainerForItem").and.returnValue(container);
+      t.mock.method(
+        lumine.workspace,
+        "paneForItem",
+        ((value) => () => {
+          return value;
+        })(pane),
+      );
+      t.mock.method(
+        lumine.workspace,
+        "paneContainerForItem",
+        ((value) => () => {
+          return value;
+        })(container),
+      );
 
-      expect(mainModule.builtinEditorAdapter.traceVisible()).toBe(true);
+      assert.equal(mainModule.builtinEditorAdapter.traceVisible(), true);
 
-      spyOn(container, "isVisible").and.returnValue(false);
-      expect(mainModule.builtinEditorAdapter.traceVisible()).toBe(false);
+      t.mock.method(container, "isVisible", () => false);
+      assert.equal(mainModule.builtinEditorAdapter.traceVisible(), false);
 
-      container.isVisible.and.returnValue(true);
-      spyOn(pane, "getActiveItem").and.returnValue({});
-      expect(mainModule.builtinEditorAdapter.traceVisible()).toBe(false);
+      container.isVisible.mock.mockImplementation(() => true);
+      t.mock.method(
+        pane,
+        "getActiveItem",
+        ((value) => () => {
+          return value;
+        })({}),
+      );
+      assert.equal(mainModule.builtinEditorAdapter.traceVisible(), false);
     });
 
     it("does not revive a completed focus-current command during viewport updates", () => {
-      const { NavigationItem } = require("../lib/navi-item");
+      const { NavigationItem } = require("../../lib/navi-item");
       const child = {
         text: "Child",
         classList: [],
@@ -679,7 +738,7 @@ describe("navigation-panel", () => {
       try {
         view.showChildren = false;
         view.updateVisibility();
-        expect(view.showChildren).toBe(false);
+        assert.equal(view.showChildren, false);
       } finally {
         view.destroy();
       }
@@ -688,56 +747,74 @@ describe("navigation-panel", () => {
 
   describe("built-in markdown scanner", () => {
     it("builds a nested header tree from markdown text", async () => {
-      const { ScannerMarkdown } = require("../lib/scanner-markdown");
+      const { ScannerMarkdown } = require("../../lib/scanner-markdown");
       const editor = await lumine.workspace.open();
       editor.setText("# One\n\ntext\n\n## Sub\n\n```\n# not a header\n```\n\n# Two\n");
 
       const scanner = new ScannerMarkdown(editor.getBuffer());
       const headers = scanner.getHeaders();
 
-      expect(headers.length).toBe(2);
-      expect(headers[0].text).toBe("One");
-      expect(headers[0].children.length).toBe(1);
-      expect(headers[0].children[0].text).toBe("Sub");
-      expect(headers[1].text).toBe("Two");
+      assert.equal(headers.length, 2);
+      assert.equal(headers[0].text, "One");
+      assert.equal(headers[0].children.length, 1);
+      assert.equal(headers[0].children[0].text, "Sub");
+      assert.equal(headers[1].text, "Two");
 
       const repeatedHeaders = scanner.getHeaders();
-      expect(repeatedHeaders.map((header) => header.text)).toEqual(["One", "Two"]);
-      expect(repeatedHeaders[0].children.map((header) => header.text)).toEqual(["Sub"]);
+      assert.deepEqual(
+        repeatedHeaders.map((header) => header.text),
+        ["One", "Two"],
+      );
+      assert.deepEqual(
+        repeatedHeaders[0].children.map((header) => header.text),
+        ["Sub"],
+      );
     });
   });
 
   describe("stateful built-in scanners", () => {
     it("resets Typst raw-block state before every scan", async () => {
-      const { ScannerTypst } = require("../lib/scanner-typst");
+      const { ScannerTypst } = require("../../lib/scanner-typst");
       const editor = await lumine.workspace.open();
       editor.setText("= One\n\n```typ\n= Hidden\n```\n\n== Two\n");
       const scanner = new ScannerTypst(editor.getBuffer());
 
       for (let iteration = 0; iteration < 2; iteration++) {
         const headers = scanner.getHeaders();
-        expect(headers.map((header) => header.text)).toEqual(["One"]);
-        expect(headers[0].children.map((header) => header.text)).toEqual(["Two"]);
+        assert.deepEqual(
+          headers.map((header) => header.text),
+          ["One"],
+        );
+        assert.deepEqual(
+          headers[0].children.map((header) => header.text),
+          ["Two"],
+        );
       }
     });
 
     it("resets reStructuredText section levels before every scan", async () => {
-      const { ScannerRest } = require("../lib/scanner-rest");
+      const { ScannerRest } = require("../../lib/scanner-rest");
       const editor = await lumine.workspace.open();
       editor.setText("Title\n=====\n\nSection\n-------\n");
       const scanner = new ScannerRest(editor.getBuffer());
 
       for (let iteration = 0; iteration < 2; iteration++) {
         const headers = scanner.getHeaders();
-        expect(headers.map((header) => header.text)).toEqual(["Title"]);
-        expect(headers[0].children.map((header) => header.text)).toEqual(["Section"]);
+        assert.deepEqual(
+          headers.map((header) => header.text),
+          ["Title"],
+        );
+        assert.deepEqual(
+          headers[0].children.map((header) => header.text),
+          ["Section"],
+        );
       }
     });
   });
 
   describe("built-in scanner contract", () => {
     it("runs one scan after setup and passes every raw match to parse in order", () => {
-      const { ScannerAbstract } = require("../lib/scanner-abstract");
+      const { ScannerAbstract } = require("../../lib/scanner-abstract");
       const calls = [];
       const matches = [
         {
@@ -786,16 +863,19 @@ describe("navigation-panel", () => {
       const scanner = new ScannerWithCustomSource({ getLineCount: () => 12 });
       const headers = scanner.getHeaders();
 
-      expect(calls).toEqual(["beforeScan", "scan", ...matches]);
-      expect(headers.map((header) => header.text)).toEqual(["First", "Last"]);
-      expect(headers[0].lastRow).toBe(7);
-      expect(headers[1].lastRow).toBe(12);
+      assert.deepEqual(calls, ["beforeScan", "scan", ...matches]);
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["First", "Last"],
+      );
+      assert.equal(headers[0].lastRow, 7);
+      assert.equal(headers[1].lastRow, 12);
     });
   });
 
   describe("built-in BibTeX scanner", () => {
     async function scan(text) {
-      const { ScannerBibtex } = require("../lib/scanner-bibtex");
+      const { ScannerBibtex } = require("../../lib/scanner-bibtex");
       const editor = await lumine.workspace.open();
       editor.setText(text);
       return new ScannerBibtex(editor.getBuffer()).getHeaders();
@@ -808,7 +888,7 @@ describe("navigation-panel", () => {
     it("scans the language-bibtex fixture through the built-in adapter", async () => {
       const bibtexPath =
         lumine.packages.resolvePackagePath("language-bibtex") ??
-        path.resolve(__dirname, "..", "..", "language-bibtex");
+        path.resolve(__dirname, "../..", "..", "language-bibtex");
       const bibtexPackage = await lumine.packages.activatePackage(bibtexPath);
       await bibtexPackage.resourceLoadPromise;
       const grammar = lumine.grammars.grammarForScopeName("text.bibtex");
@@ -820,11 +900,11 @@ describe("navigation-panel", () => {
       editor.setGrammar(grammar);
       editor.setText(fixture);
 
-      expect(grammar).toBeTruthy();
-      expect(getTextEditorHeaders(editor).map((header) => header.text)).toEqual([
-        "article: knuth1984",
-        "book: ross1988",
-      ]);
+      assert.ok(grammar);
+      assert.deepEqual(
+        getTextEditorHeaders(editor).map((header) => header.text),
+        ["article: knuth1984", "book: ross1988"],
+      );
     });
 
     for (const [name, newline] of [
@@ -839,11 +919,14 @@ describe("navigation-panel", () => {
           ].join(newline),
         );
 
-        expect(headers.map((header) => header.text)).toEqual([
-          "article: braced",
-          "book: parenthesized)key",
-        ]);
-        expect(headers.map((header) => header.startPoint.row)).toEqual([0, 1]);
+        assert.deepEqual(
+          headers.map((header) => header.text),
+          ["article: braced", "book: parenthesized)key"],
+        );
+        assert.deepEqual(
+          headers.map((header) => header.startPoint.row),
+          [0, 1],
+        );
       });
     }
 
@@ -852,17 +935,20 @@ describe("navigation-panel", () => {
         ["@ArTiClE", "  {", "    multiline-key", "    ,", '    title = "Title"', "  }"].join("\n"),
       );
 
-      expect(headers.length).toBe(1);
-      expect(headers[0].text).toBe("ArTiClE: multiline-key");
-      expect(headers[0].startPoint).toEqual({ row: 0, column: 0 });
-      expect(headers[0].endPoint).toEqual({ row: 0, column: 8 });
+      assert.equal(headers.length, 1);
+      assert.equal(headers[0].text, "ArTiClE: multiline-key");
+      assert.deepEqual(headers[0].startPoint, { row: 0, column: 0 });
+      assert.deepEqual(headers[0].endPoint, { row: 0, column: 8 });
     });
 
     it("accepts a UTF-8 BOM before the first directive", async () => {
       const headers = await scan('\ufeff@BOOK{Bird1987, title = "Bird"}');
 
-      expect(headers.map((header) => header.text)).toEqual(["BOOK: Bird1987"]);
-      expect(headers[0].startPoint).toEqual({ row: 0, column: 0 });
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["BOOK: Bird1987"],
+      );
+      assert.deepEqual(headers[0].startPoint, { row: 0, column: 0 });
     });
 
     it("skips special directives case-insensitively and entries without keys", async () => {
@@ -879,7 +965,10 @@ describe("navigation-panel", () => {
         ].join("\n"),
       );
 
-      expect(headers.map((header) => header.text)).toEqual(["misc: real"]);
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["misc: real"],
+      );
     });
 
     it("ignores entry-like text inside nested, quoted, and escaped values", async () => {
@@ -892,7 +981,10 @@ describe("navigation-panel", () => {
 @book(real, title = "Real")`,
       );
 
-      expect(headers.map((header) => header.text)).toEqual(["article: outer", "book: real"]);
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["article: outer", "book: real"],
+      );
     });
 
     it("recovers at a following directive after an unterminated entry", async () => {
@@ -904,8 +996,14 @@ describe("navigation-panel", () => {
         ].join("\n"),
       );
 
-      expect(headers.map((header) => header.text)).toEqual(["article: broken", "book: recovered"]);
-      expect(headers.map((header) => header.startPoint.row)).toEqual([0, 2]);
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["article: broken", "book: recovered"],
+      );
+      assert.deepEqual(
+        headers.map((header) => header.startPoint.row),
+        [0, 2],
+      );
     });
 
     it("bounds recovery work for many unterminated comments", async () => {
@@ -917,7 +1015,7 @@ describe("navigation-panel", () => {
         [...brokenComments, '@book{recovered, title = "Recovered"}'].join("\n"),
       );
 
-      expect(headers).toEqual([]);
+      assert.deepEqual(headers, []);
     });
 
     it("fully balances the first entry recovered after malformed input", async () => {
@@ -935,7 +1033,10 @@ describe("navigation-panel", () => {
         ].join("\n"),
       );
 
-      expect(headers.map((header) => header.text)).toEqual(["article: recovered", "misc: real"]);
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["article: recovered", "misc: real"],
+      );
     });
 
     it("keeps top-level percent markers, their hierarchy, classes, and line ranges", async () => {
@@ -950,26 +1051,22 @@ describe("navigation-panel", () => {
       const headers = await scan(lines.join("\n"));
       const flat = flatten(headers);
 
-      expect(headers.map((header) => header.text)).toEqual([
-        "Lead Bibliography",
-        "Warnings",
-        "Errors",
-        "Separator",
-      ]);
-      expect(headers[0].children[0].text).toBe("Sources");
-      expect(headers[0].children[0].children[0].text).toBe("article: first");
-      expect(flat.map((header) => header.classList)).toEqual([
-        ["info"],
-        ["success"],
-        [],
-        ["warning"],
-        ["error"],
-        ["separator"],
-      ]);
-      expect(flat.map((header) => header.startPoint)).toEqual(
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["Lead Bibliography", "Warnings", "Errors", "Separator"],
+      );
+      assert.equal(headers[0].children[0].text, "Sources");
+      assert.equal(headers[0].children[0].children[0].text, "article: first");
+      assert.deepEqual(
+        flat.map((header) => header.classList),
+        [["info"], ["success"], [], ["warning"], ["error"], ["separator"]],
+      );
+      assert.deepEqual(
+        flat.map((header) => header.startPoint),
         lines.map((_, row) => ({ row, column: 0 })),
       );
-      expect(flat.map((header) => header.endPoint)).toEqual(
+      assert.deepEqual(
+        flat.map((header) => header.endPoint),
         lines.map((line, row) => ({ row, column: line.length })),
       );
     });
@@ -989,14 +1086,20 @@ describe("navigation-panel", () => {
         ].join("\n"),
       );
 
-      expect(headers.map((header) => header.text)).toEqual(["article: outer", "Real marker"]);
-      expect(headers.map((header) => header.classList)).toEqual([[], ["info"]]);
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["article: outer", "Real marker"],
+      );
+      assert.deepEqual(
+        headers.map((header) => header.classList),
+        [[], ["info"]],
+      );
     });
   });
 
   describe("built-in python scanner", () => {
     async function scan(text) {
-      const { ScannerPython } = require("../lib/scanner-python");
+      const { ScannerPython } = require("../../lib/scanner-python");
       const editor = await lumine.workspace.open();
       editor.setText(text);
       return new ScannerPython(editor.getBuffer()).getHeaders();
@@ -1020,7 +1123,10 @@ describe("navigation-panel", () => {
         ].join("\n"),
       );
 
-      expect(headers.map((header) => header.text)).toEqual(["Explicit navigation header"]);
+      assert.deepEqual(
+        headers.map((header) => header.text),
+        ["Explicit navigation header"],
+      );
     });
 
     it("preserves legacy Python headers and cell markers", async () => {
@@ -1028,16 +1134,16 @@ describe("navigation-panel", () => {
         "#$# Legacy top\n#%%$# Legacy cell peer\n#%%$$# Legacy cell child",
       );
 
-      expect(headers.length).toBe(2);
-      expect(headers[0].text).toBe("Legacy top");
-      expect(headers[0].level).toBe(1);
-      expect(headers[0].classList).toEqual([]);
-      expect(headers[1].text).toBe("Legacy cell peer");
-      expect(headers[1].level).toBe(1);
-      expect(headers[1].classList).toEqual(["cell"]);
-      expect(headers[1].children[0].text).toBe("Legacy cell child");
-      expect(headers[1].children[0].level).toBe(2);
-      expect(headers[1].children[0].classList).toEqual(["cell"]);
+      assert.equal(headers.length, 2);
+      assert.equal(headers[0].text, "Legacy top");
+      assert.equal(headers[0].level, 1);
+      assert.deepEqual(headers[0].classList, []);
+      assert.equal(headers[1].text, "Legacy cell peer");
+      assert.equal(headers[1].level, 1);
+      assert.deepEqual(headers[1].classList, ["cell"]);
+      assert.equal(headers[1].children[0].text, "Legacy cell child");
+      assert.equal(headers[1].children[0].level, 2);
+      assert.deepEqual(headers[1].children[0].classList, ["cell"]);
     });
 
     // The IPython grammar is a dialect of python with its own scope, so it has
@@ -1047,7 +1153,7 @@ describe("navigation-panel", () => {
       const ipythonPackage = await lumine.packages.activatePackage("language-ipython");
       await ipythonPackage.resourceLoadPromise;
       const grammar = lumine.grammars.grammarForScopeName("source.python.ipy");
-      expect(grammar).toBeTruthy();
+      assert.ok(grammar);
 
       const editor = await lumine.workspace.open();
       editor.setGrammar(grammar);
@@ -1072,14 +1178,17 @@ describe("navigation-panel", () => {
       const mode = editor.getBuffer().getLanguageMode();
       await mode.ready;
       await mode.atGrammarSettlement();
-      expect(mode.rootLanguageLayer.tree.rootNode.hasError).toBe(false);
+      assert.equal(mode.rootLanguageLayer.tree.rootNode.hasError, false);
       const headers = getTextEditorHeaders(editor);
-      expect(headers.length).toBe(2);
-      expect(headers[0].text).toBe("Setup");
-      expect(headers[0].children.map((header) => header.text)).toEqual(["Load"]);
-      expect(headers[1].text).toBe("Timing");
-      expect(headers[0].classList).toEqual(["cell"]);
-      expect(headers[0].children[0].classList).toEqual(["cell"]);
+      assert.equal(headers.length, 2);
+      assert.equal(headers[0].text, "Setup");
+      assert.deepEqual(
+        headers[0].children.map((header) => header.text),
+        ["Load"],
+      );
+      assert.equal(headers[1].text, "Timing");
+      assert.deepEqual(headers[0].classList, ["cell"]);
+      assert.deepEqual(headers[0].children[0].classList, ["cell"]);
     });
 
     it("returns no headers when the python scanner is disabled", async () => {
@@ -1091,38 +1200,37 @@ describe("navigation-panel", () => {
       editor.setGrammar(lumine.grammars.grammarForScopeName("source.python.ipy"));
       editor.setText("#$# Setup");
 
-      expect(getTextEditorHeaders(editor)).toBeNull();
+      assert.equal(getTextEditorHeaders(editor), null);
     });
   });
 
   describe("provided navigation-panel service", () => {
-    it("exposes the outline reading API and notifies on updates", async () => {
+    it("exposes the outline reading API and notifies on updates", async (t) => {
       const service = mainModule.provideNavigationHeaders();
-      expect(typeof service.getEditor).toBe("function");
-      expect(typeof service.getFlattenHeaders).toBe("function");
-      expect(typeof service.onDidUpdateHeaders).toBe("function");
-      expect(typeof service.observeHeaders).toBe("function");
+      assert.equal(typeof service.getEditor, "function");
+      assert.equal(typeof service.getFlattenHeaders, "function");
+      assert.equal(typeof service.onDidUpdateHeaders, "function");
+      assert.equal(typeof service.observeHeaders, "function");
 
       const updates = [];
       const subscription = service.onDidUpdateHeaders((editor, headers) => {
         updates.push({ editor, headers });
       });
 
-      const { fakeItem, adapter } = createFakeAdapterSetup();
+      const { fakeItem, adapter } = createFakeAdapterSetup(t);
       const adapterDisposable = mainModule.consumeNavigationAdapter(adapter);
       const pane = lumine.workspace.getCenter().getActivePane();
       pane.addItem(fakeItem);
       pane.activateItem(fakeItem);
 
       await pollUntil(() => updates.length > 0);
-      expect(service.getEditor()).toBe(fakeItem);
+      assert.equal(service.getEditor(), fakeItem);
 
       const flat = service.getFlattenHeaders();
-      expect(flat.map((header) => header.text)).toEqual([
-        "Chapter One",
-        "Section A",
-        "Chapter Two",
-      ]);
+      assert.deepEqual(
+        flat.map((header) => header.text),
+        ["Chapter One", "Section A", "Chapter Two"],
+      );
 
       subscription.dispose();
       adapterDisposable.dispose();
@@ -1132,24 +1240,24 @@ describe("navigation-panel", () => {
   describe("list auto-scroll", () => {
     let NavigationTree, tree;
 
-    beforeEach(() => {
-      ({ NavigationTree } = require("../lib/navi-tree"));
+    beforeEach((t) => {
+      ({ NavigationTree } = require("../../lib/navi-tree"));
       // Exercise animation independently of the host's accessibility preference.
       const media = window.matchMedia.bind(window);
-      spyOn(window, "matchMedia").and.callFake((query) =>
+      t.mock.method(window, "matchMedia", (query) =>
         query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
       );
     });
 
-    function installAnimationFrameHarness() {
+    function installAnimationFrameHarness(t) {
       let nextId = 1;
       const pending = new Map();
-      spyOn(window, "requestAnimationFrame").and.callFake((callback) => {
+      t.mock.method(window, "requestAnimationFrame", (callback) => {
         const id = nextId++;
         pending.set(id, callback);
         return id;
       });
-      spyOn(window, "cancelAnimationFrame").and.callFake((id) => pending.delete(id));
+      t.mock.method(window, "cancelAnimationFrame", (id) => pending.delete(id));
       return {
         pendingCount: () => pending.size,
         pendingId: () => pending.keys().next().value,
@@ -1201,123 +1309,133 @@ describe("navigation-panel", () => {
       tree = new NavigationTree();
       tree.visibility = 1;
       tree.element.style.cssText = "height:260px;width:300px";
-      jasmine.attachToDOM(tree.element);
+      globalThis.attachToDOM(tree.element);
       await tree.update([root], { instant: true });
       const port = tree.refs.navigationScroller;
-      expect(port.querySelectorAll(".navigation-block").length).toBeLessThan(80);
+      assert.ok(port.querySelectorAll(".navigation-block").length < 80);
       tree.selectAdjacentHeader(-1);
-      expect(tree.getSelectedHeaderBlock().textContent).toContain("Heading 4999");
+      assert.ok(tree.getSelectedHeaderBlock().textContent.includes("Heading 4999"));
       tree.setSelectedHeaderCollapsed(true);
-      expect(port.querySelectorAll(".navigation-block").length).toBe(1);
+      assert.equal(port.querySelectorAll(".navigation-block").length, 1);
       tree.setSelectedHeaderCollapsed(false);
       tree.resetSelectedHeader();
       root.children[3200].visibility = 1;
       tree.updateState([root.children[3200]], { instant: true });
-      expect(port.scrollTop).toBeGreaterThan(0);
-      expect(port.querySelector(".navigation-block.visible").textContent).toContain("Heading 3200");
+      assert.ok(port.scrollTop > 0);
+      assert.ok(
+        port.querySelector(".navigation-block.visible").textContent.includes("Heading 3200"),
+      );
       await tree.update([make("single")], { instant: true });
-      expect(port.querySelectorAll(".navigation-block").length).toBe(1);
-      expect(port.textContent).toContain("Heading single");
+      assert.equal(port.querySelectorAll(".navigation-block").length, 1);
+      assert.ok(port.textContent.includes("Heading single"));
     });
 
-    it("retargets an active animation without scheduling another frame", () => {
+    it("retargets an active animation without scheduling another frame", (t) => {
       tree = new NavigationTree();
       attachFakeScroller();
-      const frames = installAnimationFrameHarness();
+      const frames = installAnimationFrameHarness(t);
 
       tree.scrollToElement({ offsetTop: 500 });
-      expect(frames.pendingCount()).toBe(1);
+      assert.equal(frames.pendingCount(), 1);
       frames.step(0);
       const pendingFrame = frames.pendingId();
-      const frameRequests = window.requestAnimationFrame.calls.count();
+      const frameRequests = window.requestAnimationFrame.mock.callCount();
 
       tree.scrollToElement({ offsetTop: 600 });
-      expect(window.requestAnimationFrame.calls.count()).toBe(frameRequests);
-      expect(frames.pendingId()).toBe(pendingFrame);
-      expect(frames.pendingCount()).toBe(1);
-      expect(tree.scrollTargetTop).toBe(515);
+      assert.equal(window.requestAnimationFrame.mock.callCount(), frameRequests);
+      assert.equal(frames.pendingId(), pendingFrame);
+      assert.equal(frames.pendingCount(), 1);
+      assert.equal(tree.scrollTargetTop, 515);
     });
 
-    it("uses the latest target and lands on it exactly", () => {
+    it("uses the latest target and lands on it exactly", (t) => {
       tree = new NavigationTree();
       attachFakeScroller();
-      const frames = installAnimationFrameHarness();
+      const frames = installAnimationFrameHarness(t);
 
       tree.scrollToElement({ offsetTop: 500 });
       frames.step(0);
       tree.scrollToElement({ offsetTop: 600 });
       frames.drain();
 
-      expect(tree.refs.navigationScroller.scrollTop).toBe(515);
-      expect(tree.scrollTargetTop).toBeNull();
-      expect(tree.scrollFrame.pending).toBeFalse();
-      expect(frames.pendingCount()).toBe(0);
+      assert.equal(tree.refs.navigationScroller.scrollTop, 515);
+      assert.equal(tree.scrollTargetTop, null);
+      assert.equal(tree.scrollFrame.pending, false);
+      assert.ok(frames.pendingCount() === 0);
     });
 
-    it("cancels an active animation when the target enters the comfortable band", () => {
+    it("cancels an active animation when the target enters the comfortable band", (t) => {
       tree = new NavigationTree();
       attachFakeScroller();
-      const frames = installAnimationFrameHarness();
+      const frames = installAnimationFrameHarness(t);
 
       tree.scrollToElement({ offsetTop: 500 });
       const pendingFrame = frames.pendingId();
       tree.scrollToElement({ offsetTop: 40 });
 
-      expect(window.cancelAnimationFrame).toHaveBeenCalledOnceWith(pendingFrame);
-      expect(tree.scrollTargetTop).toBeNull();
-      expect(tree.scrollFrame.pending).toBeFalse();
-      expect(frames.pendingCount()).toBe(0);
+      assert.deepEqual(
+        window.cancelAnimationFrame.mock.calls.map((call) => call.arguments),
+        [[pendingFrame]],
+      );
+      assert.equal(tree.scrollTargetTop, null);
+      assert.equal(tree.scrollFrame.pending, false);
+      assert.ok(frames.pendingCount() === 0);
     });
 
-    it("stops following when another input changes the panel scroll position", () => {
+    it("stops following when another input changes the panel scroll position", (t) => {
       tree = new NavigationTree();
       attachFakeScroller();
-      const frames = installAnimationFrameHarness();
+      const frames = installAnimationFrameHarness(t);
 
       tree.scrollToElement({ offsetTop: 500 });
       frames.step(0);
       tree.refs.navigationScroller.scrollTop = 300;
       frames.step(1000 / 120);
 
-      expect(tree.refs.navigationScroller.scrollTop).toBe(300);
-      expect(tree.scrollTargetTop).toBeNull();
-      expect(tree.scrollFrame.pending).toBeFalse();
-      expect(frames.pendingCount()).toBe(0);
+      assert.equal(tree.refs.navigationScroller.scrollTop, 300);
+      assert.equal(tree.scrollTargetTop, null);
+      assert.equal(tree.scrollFrame.pending, false);
+      assert.ok(frames.pendingCount() === 0);
     });
 
-    it("coalesces requests to reveal the selection and cancels them when tracking ends", () => {
+    it("coalesces requests to reveal the selection and cancels them when tracking ends", (t) => {
       tree = new NavigationTree();
-      const frames = installAnimationFrameHarness();
-      const reveal = spyOn(tree, "scrollToSelectedHeader");
+      const frames = installAnimationFrameHarness(t);
+      const reveal = t.mock.method(tree, "scrollToSelectedHeader", () => {});
       const request = () => tree.clearQuery({ scrollToSelection: true });
       request();
       request();
-      expect(frames.pendingCount()).toBe(1);
+      assert.equal(frames.pendingCount(), 1);
       frames.step(16);
-      expect(reveal).toHaveBeenCalledTimes(1);
+      assert.equal(reveal.mock.callCount(), 1);
 
       request();
       tree.refs.navigationScroller.dispatchEvent(new Event("wheel"));
-      expect(frames.pendingCount()).toBe(0);
+      assert.ok(frames.pendingCount() === 0);
       request();
       tree.resetSource();
-      expect(frames.pendingCount()).toBe(0);
+      assert.ok(frames.pendingCount() === 0);
       request();
-      const stale = window.requestAnimationFrame.calls.mostRecent().args[0];
+      const stale = window.requestAnimationFrame.mock.calls.at(-1).arguments[0];
       tree.destroy();
       stale(32);
-      expect(reveal).toHaveBeenCalledTimes(1);
+      assert.equal(reveal.mock.callCount(), 1);
     });
 
-    it("transfers a pending scroll to the adopted document and ignores the old frame", () => {
+    it("transfers a pending scroll to the adopted document and ignores the old frame", (t) => {
       tree = new NavigationTree();
       attachFakeScroller();
-      const frames = installAnimationFrameHarness();
+      const frames = installAnimationFrameHarness(t);
       tree.animateScrollTo(500);
-      const stale = window.requestAnimationFrame.calls.mostRecent().args[0];
+      const stale = window.requestAnimationFrame.mock.calls.at(-1).arguments[0];
       const destination = {
-        requestAnimationFrame: jasmine.createSpy("request").and.returnValues(1, 2),
-        cancelAnimationFrame: jasmine.createSpy("cancel"),
+        requestAnimationFrame: t.mock.fn(
+          (
+            (values) => () =>
+              values.shift()
+          )([1, 2]),
+        ),
+        cancelAnimationFrame: t.mock.fn(),
       };
       Object.defineProperty(tree.element, "ownerDocument", {
         configurable: true,
@@ -1325,14 +1443,17 @@ describe("navigation-panel", () => {
       });
       try {
         tree.didAttachToWindow();
-        expect(frames.pendingCount()).toBe(0);
-        expect(destination.requestAnimationFrame).toHaveBeenCalledTimes(1);
+        assert.ok(frames.pendingCount() === 0);
+        assert.equal(destination.requestAnimationFrame.mock.callCount(), 1);
         stale(1000);
-        expect(tree.refs.navigationScroller.scrollTop).toBe(0);
-        destination.requestAnimationFrame.calls.first().args[0](20);
-        expect(tree.refs.navigationScroller.scrollTop).toBeGreaterThan(0);
+        assert.ok(tree.refs.navigationScroller.scrollTop === 0);
+        destination.requestAnimationFrame.mock.calls.at(0).arguments[0](20);
+        assert.ok(tree.refs.navigationScroller.scrollTop > 0);
         tree.resetSource();
-        expect(destination.cancelAnimationFrame).toHaveBeenCalledOnceWith(2);
+        assert.deepEqual(
+          destination.cancelAnimationFrame.mock.calls.map((call) => call.arguments),
+          [[2]],
+        );
       } finally {
         delete tree.element.ownerDocument;
       }
@@ -1340,43 +1461,55 @@ describe("navigation-panel", () => {
   });
 
   describe("panel reopening", () => {
-    it("reveals the dock before requesting focus for the main window", async () => {
-      spyOn(document, "hasFocus").and.returnValue(false);
+    it("reveals the dock before requesting focus for the main window", async (t) => {
+      t.mock.method(document, "hasFocus", () => false);
       const mainWindow = lumine.workspace.getMainWindow();
       let finishShow;
       const showing = new Promise((resolve) => (finishShow = resolve));
-      spyOn(mainWindow, "show").and.returnValue(showing);
-      const focus = spyOn(mainWindow, "focus").and.resolveTo();
+      t.mock.method(
+        mainWindow,
+        "show",
+        ((value) => () => {
+          return value;
+        })(showing),
+      );
+      const focus = t.mock.method(mainWindow, "focus", async () => {});
 
       const toggling = mainModule.toggleFocus();
       const tree = mainModule.navigationTree;
-      expect(lumine.workspace.paneContainerForItem(tree)?.isContentVisible()).toBe(true);
-      expect(focus).not.toHaveBeenCalled();
+      assert.equal(lumine.workspace.paneContainerForItem(tree)?.isContentVisible(), true);
+      assert.equal(focus.mock.callCount(), 0);
 
       finishShow();
       await toggling;
-      expect(focus).toHaveBeenCalledTimes(1);
+      assert.equal(focus.mock.callCount(), 1);
     });
 
-    it("does not focus the main window after the requested panel is hidden", async () => {
-      spyOn(document, "hasFocus").and.returnValue(false);
+    it("does not focus the main window after the requested panel is hidden", async (t) => {
+      t.mock.method(document, "hasFocus", () => false);
       const { promise, resolve } = Promise.withResolvers();
       const mainWindow = lumine.workspace.getMainWindow();
-      spyOn(mainWindow, "show").and.returnValue(promise);
-      const focus = spyOn(mainWindow, "focus").and.resolveTo();
+      t.mock.method(
+        mainWindow,
+        "show",
+        ((value) => () => {
+          return value;
+        })(promise),
+      );
+      const focus = t.mock.method(mainWindow, "focus", async () => {});
       const showing = lumine.commands.dispatch(workspaceElement, "navigation-panel:toggle-focus");
       try {
         const tree = mainModule.navigationTree;
         const dock = lumine.workspace.paneContainerForItem(tree);
-        expect(dock.isContentVisible()).toBeTrue();
+        assert.equal(dock.isContentVisible(), true);
         await lumine.commands.dispatch(workspaceElement, "navigation-panel:hide");
-        expect(mainModule.navigationTree).toBe(tree);
-        expect(dock.isContentVisible()).toBeFalse();
+        assert.equal(mainModule.navigationTree, tree);
+        assert.equal(dock.isContentVisible(), false);
       } finally {
         resolve();
         await showing;
       }
-      expect(focus).not.toHaveBeenCalled();
+      assert.equal(focus.mock.callCount(), 0);
     });
 
     async function closeAndReopenPanel() {
@@ -1384,12 +1517,12 @@ describe("navigation-panel", () => {
       const firstTree = mainModule.navigationTree;
       await pollUntil(() => lumine.workspace.paneForItem(firstTree));
       await pollUntil(() => document.activeElement === firstTree.refs.navigationScroller);
-      expect(firstTree.refs.searchEditor.element.contains(document.activeElement)).toBe(false);
+      assert.equal(firstTree.refs.searchEditor.element.contains(document.activeElement), false);
       await lumine.workspace.paneForItem(firstTree).destroyItem(firstTree);
-      expect(mainModule.navigationTree).toBeNull();
+      assert.equal(mainModule.navigationTree, null);
 
       await mainModule.toggleFocus();
-      expect(mainModule.navigationTree).not.toBe(firstTree);
+      assert.notEqual(mainModule.navigationTree, firstTree);
       await pollUntil(() => lumine.workspace.paneForItem(mainModule.navigationTree));
       await pollUntil(
         () => document.activeElement === mainModule.navigationTree.refs.navigationScroller,
@@ -1402,18 +1535,19 @@ describe("navigation-panel", () => {
       searchElement.dispatchEvent(
         new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }),
       );
-      expect(searchElement.contains(document.activeElement)).toBe(true);
+      assert.equal(searchElement.contains(document.activeElement), true);
     }
 
     it("focuses search by mouse for an unsupported grammar", async () => {
       const tree = await closeAndReopenPanel();
-      expect(tree.element.textContent).toContain("This grammar is not supported");
+      assert.ok(tree.element.textContent.includes("This grammar is not supported"));
       const empty = tree.element.querySelector(".panel-empty-state");
-      expect(tree.refs.navigationScroller.contains(empty)).toBeTrue();
-      expect(empty.contains(tree.element.querySelector(".navigation-search"))).toBeFalse();
-      expect(empty.contains(tree.element.querySelector(".navigation-desk"))).toBeFalse();
-      expect(empty.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-        tree.element.querySelector(".navigation-search").getBoundingClientRect().bottom,
+      assert.equal(tree.refs.navigationScroller.contains(empty), true);
+      assert.equal(empty.contains(tree.element.querySelector(".navigation-search")), false);
+      assert.equal(empty.contains(tree.element.querySelector(".navigation-desk")), false);
+      assert.ok(
+        empty.getBoundingClientRect().top >=
+          tree.element.querySelector(".navigation-search").getBoundingClientRect().bottom,
       );
 
       clickSearch(tree);
@@ -1435,7 +1569,7 @@ describe("navigation-panel", () => {
         { instant: true },
       );
       await pollUntil(() => tree.element.textContent.includes("No results"));
-      expect(tree.element.querySelector(".panel-empty-state").textContent).toBe("No results");
+      assert.equal(tree.element.querySelector(".panel-empty-state").textContent, "No results");
       tree.focusHeaderList();
 
       clickSearch(tree);

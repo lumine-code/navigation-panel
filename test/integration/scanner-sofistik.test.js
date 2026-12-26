@@ -1,6 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 function flatten(headers) {
   return headers.flatMap((header) => [header, ...flatten(header.children)]);
@@ -11,7 +13,7 @@ describe("SOFiSTiK heading scans", () => {
 
   beforeEach(async () => {
     await lumine.packages.activatePackage(packageRoot);
-    ({ ScannerSofistik } = require("../lib/scanner-sofistik"));
+    ({ ScannerSofistik } = require("../../lib/scanner-sofistik"));
     lumine.config.set("navigation-panel.sofistik.icons", false);
     lumine.config.set("navigation-panel.sofistik.showInBlock", false);
     lumine.config.set("navigation-panel.editor.maxHeadingDepth", 9);
@@ -25,21 +27,33 @@ describe("SOFiSTiK heading scans", () => {
     lumine.config.unset("navigation-panel.editor.maxHeadingDepth");
   });
 
-  it("searches sparse snapshots without eager full-result lists or legacy scans", async () => {
+  it("searches sparse snapshots without eager full-result lists or legacy scans", async (t) => {
     const lines = Array(12000).fill("NODE 1 X 0 Y 0 Z 0");
     lines[0] = "!$! First";
     lines[11999] = "!$! Last";
     editor.setText(lines.join("\n"));
-    const find = spyOn(editor.getBuffer(), "findAllInRange").and.callThrough();
-    const scan = spyOn(editor, "scanInBufferRange").and.callThrough();
-    spyOn(editor, "scan").and.throwError("A full synchronous scan blocks input");
+    const find = t.mock.method(editor.getBuffer(), "findAllInRange");
+    const scan = t.mock.method(editor, "scanInBufferRange");
+    t.mock.method(
+      editor,
+      "scan",
+      ((value) => () => {
+        throw typeof value === "string" ? new Error(value) : value;
+      })("A full synchronous scan blocks input"),
+    );
 
     const headers = flatten(await new ScannerSofistik(editor.getBuffer()).getHeaders());
 
-    expect(headers.map(({ text }) => text)).toEqual(["First", "Last"]);
-    expect(headers.map(({ startPoint }) => startPoint.row)).toEqual([0, 11999]);
-    expect(scan).not.toHaveBeenCalled();
-    expect(find).not.toHaveBeenCalled();
+    assert.deepEqual(
+      headers.map(({ text }) => text),
+      ["First", "Last"],
+    );
+    assert.deepEqual(
+      headers.map(({ startPoint }) => startPoint.row),
+      [0, 11999],
+    );
+    assert.equal(scan.mock.callCount(), 0);
+    assert.equal(find.mock.callCount(), 0);
   });
 
   it("preserves define nesting, heading order and HEAD lookahead across windows", async () => {
@@ -62,37 +76,52 @@ describe("SOFiSTiK heading scans", () => {
 
     for (let iteration = 0; iteration < 2; iteration++) {
       const headers = flatten(await scanner.getHeaders());
-      expect(headers.map(({ text }) => text)).toEqual([
-        "Root",
-        "aqua: Real program title",
-        "Program section",
-        "1-2-3: Plot",
-        "Last",
-      ]);
-      expect(headers.map(({ startPoint }) => startPoint.row)).toEqual([0, 6143, 6145, 6146, 6147]);
-      expect(headers.map(({ lastRow }) => lastRow)).toEqual([6142, 6144, 6145, 6146, 6148]);
+      assert.deepEqual(
+        headers.map(({ text }) => text),
+        ["Root", "aqua: Real program title", "Program section", "1-2-3: Plot", "Last"],
+      );
+      assert.deepEqual(
+        headers.map(({ startPoint }) => startPoint.row),
+        [0, 6143, 6145, 6146, 6147],
+      );
+      assert.deepEqual(
+        headers.map(({ lastRow }) => lastRow),
+        [6142, 6144, 6145, 6146, 6148],
+      );
     }
 
     lumine.config.set("navigation-panel.sofistik.showInBlock", true);
     const all = flatten(await new ScannerSofistik(editor.getBuffer()).getHeaders());
-    expect(all.map(({ text }) => text)).toContain("Hidden inner");
-    expect(all.map(({ text }) => text)).toContain("Still hidden");
+    assert.ok(all.map(({ text }) => text).includes("Hidden inner"));
+    assert.ok(all.map(({ text }) => text).includes("Still hidden"));
   });
 
-  it("reads HEAD from one immutable snapshot and returns shareable data without UI state", async () => {
+  it("reads HEAD from one immutable snapshot and returns shareable data without UI state", async (t) => {
     lumine.config.set("navigation-panel.sofistik.icons", true);
     editor.setText("!+!chapter First\r\n  -PROG aqua\r\nHEAD Title\r\n!-!chapter Last");
     const buffer = editor.getBuffer();
-    const snapshot = spyOn(buffer, "getTextSnapshot").and.callThrough();
-    spyOn(buffer, "lineForRow").and.throwError("A scan must only read the captured snapshot");
+    const snapshot = t.mock.method(buffer, "getTextSnapshot");
+    t.mock.method(
+      buffer,
+      "lineForRow",
+      ((value) => () => {
+        throw typeof value === "string" ? new Error(value) : value;
+      })("A scan must only read the captured snapshot"),
+    );
     const headers = flatten(await new ScannerSofistik(buffer).getHeaders());
-    expect(snapshot).toHaveBeenCalledTimes(1);
-    expect(headers.map(({ text }) => text)).toEqual(["First", "aqua: Title", "Last"]);
-    expect(headers.map(({ sofistik }) => sofistik)).toEqual([
-      { kind: "chapter", sign: "+", column: 1 },
-      { kind: "program", sign: "-", column: 2 },
-      { kind: "chapter", sign: "-", column: 1 },
-    ]);
+    assert.equal(snapshot.mock.callCount(), 1);
+    assert.deepEqual(
+      headers.map(({ text }) => text),
+      ["First", "aqua: Title", "Last"],
+    );
+    assert.deepEqual(
+      headers.map(({ sofistik }) => sofistik),
+      [
+        { kind: "chapter", sign: "+", column: 1 },
+        { kind: "program", sign: "-", column: 2 },
+        { kind: "chapter", sign: "-", column: 1 },
+      ],
+    );
     for (const header of headers) {
       for (const property of [
         "editor",
@@ -103,23 +132,23 @@ describe("SOFiSTiK heading scans", () => {
         "stackCount",
         "visibility",
       ])
-        expect(Object.hasOwn(header, property)).toBeFalse();
+        assert.equal(Object.hasOwn(header, property), false);
     }
-    expect(structuredClone(headers)).toEqual(headers);
+    assert.deepEqual(structuredClone(headers), headers);
   });
 
-  it("stops an aborted search before parsing or queuing another window", async () => {
+  it("stops an aborted search before parsing or queuing another window", async (t) => {
     editor.setText(Array(10000).fill("!$! Heading").join("\n"));
     const scanner = new ScannerSofistik(editor.getBuffer());
-    const parse = spyOn(scanner, "parse").and.callThrough();
+    const parse = t.mock.method(scanner, "parse");
     const controller = new AbortController();
     const pending = scanner.getHeaders({ signal: controller.signal });
-    const before = parse.calls.count();
+    const before = parse.mock.callCount();
     controller.abort();
 
-    await expectAsync(pending).toBeRejectedWith(jasmine.objectContaining({ name: "AbortError" }));
-    expect(parse.calls.count()).toBe(before);
-    expect(before).toBeLessThan(5000);
+    await assert.rejects(pending, { name: "AbortError" });
+    assert.equal(parse.mock.callCount(), before);
+    assert.ok(before < 5000);
   });
 
   it("rejects an edited snapshot even when called without an observer signal", async () => {
@@ -127,6 +156,6 @@ describe("SOFiSTiK heading scans", () => {
     const pending = new ScannerSofistik(editor.getBuffer()).getHeaders();
     editor.insertText("changed");
 
-    await expectAsync(pending).toBeRejectedWith(jasmine.objectContaining({ name: "AbortError" }));
+    await assert.rejects(pending, { name: "AbortError" });
   });
 });

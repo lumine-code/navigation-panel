@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -9,12 +11,11 @@ describe("navigation markers in visible editors", () => {
   let directory, main, subscriptions, first, second;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
     subscriptions = new CompositeDisposable();
     directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "navigation-"));
     const workspace = lumine.workspace.getElement();
     workspace.style.cssText = "width: 1100px; height: 500px;";
-    jasmine.attachToDOM(workspace);
+    globalThis.attachToDOM(workspace);
     const grammar = await lumine.packages.activatePackage("language-javascript");
     await grammar.resourceLoadPromise;
   });
@@ -43,7 +44,7 @@ describe("navigation markers in visible editors", () => {
 
   async function openFirst(markLines = true) {
     lumine.config.set("navigation-panel.editor.markLines", markLines);
-    main = (await lumine.packages.activatePackage(path.resolve(__dirname, ".."))).mainModule;
+    main = (await lumine.packages.activatePackage(path.resolve(__dirname, "../.."))).mainModule;
     const file = path.join(directory, "first.js");
     fs.writeFileSync(file, initial);
     first = await lumine.workspace.open(file);
@@ -62,13 +63,13 @@ describe("navigation markers in visible editors", () => {
     );
   }
 
-  function attachOverview(editor) {
+  function attachOverview(t, editor) {
     const provider = main.provideMarkerLayer();
     const layer = {
       editor,
       cache: new Map(),
       disposables: new CompositeDisposable(),
-      update: jasmine.createSpy("update"),
+      update: t.mock.fn(),
     };
     subscriptions.add(layer.disposables);
     provider.initialize(layer);
@@ -91,9 +92,9 @@ describe("navigation markers in visible editors", () => {
       .sort((a, b) => a - b);
   }
 
-  function trackScans() {
-    const { ScannerAbstract } = require("../lib/scanner-abstract");
-    return spyOn(ScannerAbstract.prototype, "getHeaders").and.callThrough();
+  function trackScans(t) {
+    const { ScannerAbstract } = require("../../lib/scanner-abstract");
+    return t.mock.method(ScannerAbstract.prototype, "getHeaders");
   }
 
   async function changeFirst(change) {
@@ -104,184 +105,187 @@ describe("navigation markers in visible editors", () => {
     return stopped.origin;
   }
 
-  it("refreshes a visible inactive file on disk reload without publishing it as the active outline", async () => {
+  it("refreshes a visible inactive file on disk reload without publishing it as the active outline", async (t) => {
     await openFirst();
-    const overview = attachOverview(first);
-    expect(overview.rows()).toEqual([0, 2]);
-    expect(lineRows(first)).toEqual([0, 2]);
+    const overview = attachOverview(t, first);
+    assert.deepEqual(overview.rows(), [0, 2]);
+    assert.deepEqual(lineRows(first), [0, 2]);
     await openOther("right");
     await first.getBuffer().getFileWatchStartPromise();
     const service = main.provideNavigationHeaders();
-    const published = jasmine.createSpy("headers");
+    const published = t.mock.fn();
     subscriptions.add(service.onDidUpdateHeaders(published));
-    const rendered = spyOn(main.navigationTree, "update").and.callThrough();
-    const scans = trackScans();
-    overview.update.calls.reset();
+    const rendered = t.mock.method(main.navigationTree, "update");
+    const scans = trackScans(t);
+    overview.update.mock.resetCalls();
 
     const origin = await changeFirst(() => fs.writeFileSync(first.getPath(), edited));
-    expect(origin).toBe("reload");
+    assert.equal(origin, "reload");
     await overview.waitForRows([2, 4]);
-    expect(first.getElement().isVisible()).toBeTrue();
-    expect(lineRows(first)).toEqual([2, 4]);
-    expect(overview.rows()).toEqual([2, 4]);
-    expect(overview.update).toHaveBeenCalled();
-    expect(service.getEditor()).toBe(second);
-    expect(service.getFlattenHeaders().map((header) => header.text)).toEqual(["Other"]);
-    expect(published).not.toHaveBeenCalled();
-    expect(rendered).not.toHaveBeenCalled();
-    expect(scans).toHaveBeenCalledTimes(1);
+    assert.equal(first.getElement().isVisible(), true);
+    assert.deepEqual(lineRows(first), [2, 4]);
+    assert.deepEqual(overview.rows(), [2, 4]);
+    assert.ok(overview.update.mock.callCount() > 0);
+    assert.equal(service.getEditor(), second);
+    assert.deepEqual(
+      service.getFlattenHeaders().map((header) => header.text),
+      ["Other"],
+    );
+    assert.equal(published.mock.callCount(), 0);
+    assert.equal(rendered.mock.callCount(), 0);
+    assert.equal(scans.mock.callCount(), 1);
 
     lumine.workspace.paneForItem(first).activate();
     await waitForOutline(first, "Second");
-    expect(scans).toHaveBeenCalledTimes(1);
+    assert.equal(scans.mock.callCount(), 1);
   });
 
-  it("shares one scan and one set of line markers across copies of a buffer", async () => {
+  it("shares one scan and one set of line markers across copies of a buffer", async (t) => {
     await openFirst();
-    const left = attachOverview(first);
-    const scans = trackScans();
+    const left = attachOverview(t, first);
+    const scans = trackScans(t);
     const { pane } = await lumine.workspace.copyPaneItem(first, {
       sourcePane: lumine.workspace.paneForItem(first),
       splitDirection: "right",
     });
     second = pane.getActiveItem();
     await waitForOutline(second, "First");
-    expect(second.getBuffer()).toBe(first.getBuffer());
-    const right = attachOverview(second);
-    expect(right.rows()).toEqual([0, 2]);
-    expect(scans).not.toHaveBeenCalled();
+    assert.equal(second.getBuffer(), first.getBuffer());
+    const right = attachOverview(t, second);
+    assert.deepEqual(right.rows(), [0, 2]);
+    assert.equal(scans.mock.callCount(), 0);
 
     await changeFirst(() => first.setText(edited));
     await waitForOutline(second, "Second");
     await Promise.all([left.waitForRows([2, 4]), right.waitForRows([2, 4])]);
-    expect(scans).toHaveBeenCalledTimes(1);
-    expect(lineRows(first)).toEqual([2, 4]);
-    expect(lineRows(second)).toEqual([2, 4]);
-    expect(left.rows()).toEqual([2, 4]);
-    expect(right.rows()).toEqual([2, 4]);
+    assert.equal(scans.mock.callCount(), 1);
+    assert.deepEqual(lineRows(first), [2, 4]);
+    assert.deepEqual(lineRows(second), [2, 4]);
+    assert.deepEqual(left.rows(), [2, 4]);
+    assert.deepEqual(right.rows(), [2, 4]);
   });
 
-  it("defers changes in a hidden tab until reveal even with an attached overview", async () => {
+  it("defers changes in a hidden tab until reveal even with an attached overview", async (t) => {
     await openFirst();
-    const overview = attachOverview(first);
+    const overview = attachOverview(t, first);
     await openOther();
-    const scans = trackScans();
+    const scans = trackScans(t);
     await changeFirst(() => first.setText(edited));
     await waitForFrames(() => true);
-    expect(scans).not.toHaveBeenCalled();
+    assert.equal(scans.mock.callCount(), 0);
 
     lumine.workspace.paneForItem(first).activateItem(first);
     await waitForOutline(first, "Second");
     await overview.waitForRows([2, 4]);
-    expect(scans).toHaveBeenCalledTimes(1);
-    expect(lineRows(first)).toEqual([2, 4]);
-    expect(overview.rows()).toEqual([2, 4]);
+    assert.equal(scans.mock.callCount(), 1);
+    assert.deepEqual(lineRows(first), [2, 4]);
+    assert.deepEqual(overview.rows(), [2, 4]);
   });
 
-  it("keeps the overview current without line decorations or an active outline for that file", async () => {
+  it("keeps the overview current without line decorations or an active outline for that file", async (t) => {
     await openFirst(false);
     await openOther("right");
-    const overview = attachOverview(first);
+    const overview = attachOverview(t, first);
     await overview.waitForRows([0, 2]);
-    expect(overview.rows()).toEqual([0, 2]);
+    assert.deepEqual(overview.rows(), [0, 2]);
     await changeFirst(() => first.setText(edited));
     await overview.waitForRows([2, 4]);
-    expect(lineRows(first)).toEqual([]);
-    expect(overview.rows()).toEqual([2, 4]);
-    expect(main.editor).toBe(second);
+    assert.deepEqual(lineRows(first), []);
+    assert.deepEqual(overview.rows(), [2, 4]);
+    assert.equal(main.editor, second);
   });
 
-  it("catches up when a tab becomes visible in a pane that stays inactive", async () => {
+  it("catches up when a tab becomes visible in a pane that stays inactive", async (t) => {
     await openFirst();
     const pane = lumine.workspace.paneForItem(first);
-    const overview = attachOverview(first);
+    const overview = attachOverview(t, first);
     await openOther("right");
     const temporary = lumine.workspace.buildTextEditor();
     try {
       pane.activateItem(temporary);
       await conditionPromise(() => !first.getElement().isVisible(), "hidden tab in the left pane");
-      const scans = trackScans();
+      const scans = trackScans(t);
       await changeFirst(() => first.setText(edited));
       await waitForFrames(() => true);
-      expect(scans).not.toHaveBeenCalled();
+      assert.equal(scans.mock.callCount(), 0);
 
       pane.activateItem(first);
       await overview.waitForRows([2, 4]);
-      expect(first.getElement().isVisible()).toBeTrue();
-      expect(lineRows(first)).toEqual([2, 4]);
-      expect(scans).toHaveBeenCalledTimes(1);
-      expect(main.editor).toBe(second);
-      expect(main.headers[0].text).toBe("Other");
+      assert.equal(first.getElement().isVisible(), true);
+      assert.deepEqual(lineRows(first), [2, 4]);
+      assert.equal(scans.mock.callCount(), 1);
+      assert.equal(main.editor, second);
+      assert.equal(main.headers[0].text, "Other");
     } finally {
       temporary.destroy();
     }
   });
 
-  it("updates the current header without requesting new overview items", async () => {
+  it("updates the current header without requesting new overview items", async (t) => {
     await openFirst();
-    const overview = attachOverview(first);
-    overview.update.calls.reset();
+    const overview = attachOverview(t, first);
+    overview.update.mock.resetCalls();
     first.setCursorBufferPosition([2, 0]);
     await conditionPromise(() => main.headers[1].currentCount === 1, "current second header");
-    expect(overview.update).not.toHaveBeenCalled();
+    assert.equal(overview.update.mock.callCount(), 0);
   });
 
-  it("uses cached headings for marker toggles and leaves the overview enabled", async () => {
+  it("uses cached headings for marker toggles and leaves the overview enabled", async (t) => {
     await openFirst();
     await openOther("right");
-    const overview = attachOverview(first);
-    overview.update.calls.reset();
-    const scans = trackScans();
+    const overview = attachOverview(t, first);
+    overview.update.mock.resetCalls();
+    const scans = trackScans(t);
     const toggle = () =>
       lumine.commands.dispatch(lumine.workspace.getElement(), "navigation-panel:markers-toggle");
     await toggle();
-    expect(lineRows(first)).toEqual([]);
-    expect(lineRows(second)).toEqual([]);
-    expect(overview.rows()).toEqual([0, 2]);
+    assert.deepEqual(lineRows(first), []);
+    assert.deepEqual(lineRows(second), []);
+    assert.deepEqual(overview.rows(), [0, 2]);
     await toggle();
-    expect(lineRows(first)).toEqual([0, 2]);
-    expect(lineRows(second)).toEqual([0]);
-    expect(scans).not.toHaveBeenCalled();
-    expect(overview.update).not.toHaveBeenCalled();
+    assert.deepEqual(lineRows(first), [0, 2]);
+    assert.deepEqual(lineRows(second), [0]);
+    assert.equal(scans.mock.callCount(), 0);
+    assert.equal(overview.update.mock.callCount(), 0);
   });
 
-  it("clears a hidden file on None and waits for reveal before restoring its markers", async () => {
+  it("clears a hidden file on None and waits for reveal before restoring its markers", async (t) => {
     await openFirst();
-    const overview = attachOverview(first);
+    const overview = attachOverview(t, first);
     const grammar = first.getGrammar();
     await openOther();
-    const scans = trackScans();
+    const scans = trackScans(t);
     lumine.grammars.assignGrammar(first, lumine.grammars.nullGrammar);
-    expect(main.markers.getLayer(first, 1)).toBeUndefined();
-    expect(overview.rows()).toEqual([]);
+    assert.equal(main.markers.getLayer(first, 1), undefined);
+    assert.deepEqual(overview.rows(), []);
     lumine.grammars.assignGrammar(first, grammar);
     await waitForFrames(() => true);
-    expect(scans).not.toHaveBeenCalled();
+    assert.equal(scans.mock.callCount(), 0);
     lumine.workspace.paneForItem(first).activateItem(first);
     await waitForOutline(first, "First");
-    expect(scans).toHaveBeenCalledTimes(1);
-    expect(overview.rows()).toEqual([0, 2]);
+    assert.equal(scans.mock.callCount(), 1);
+    assert.deepEqual(overview.rows(), [0, 2]);
   });
 
-  it("cancels a queued scan after a rapid return to None", async () => {
+  it("cancels a queued scan after a rapid return to None", async (t) => {
     await openFirst();
-    const overview = attachOverview(first);
+    const overview = attachOverview(t, first);
     const grammar = first.getGrammar();
-    const scans = trackScans();
+    const scans = trackScans(t);
     lumine.grammars.assignGrammar(first, lumine.grammars.nullGrammar);
     lumine.grammars.assignGrammar(first, grammar);
     lumine.grammars.assignGrammar(first, lumine.grammars.nullGrammar);
     await waitForFrames(() => true);
-    expect(scans).not.toHaveBeenCalled();
-    expect(main.headers).toBeNull();
-    expect(overview.rows()).toEqual([]);
-    expect(lineRows(first)).toEqual([]);
+    assert.equal(scans.mock.callCount(), 0);
+    assert.equal(main.headers, null);
+    assert.deepEqual(overview.rows(), []);
+    assert.deepEqual(lineRows(first), []);
   });
 
-  it("keeps an adapter's positions until withdrawal, including when it owns line decorations", async () => {
+  it("keeps an adapter's positions until withdrawal, including when it owns line decorations", async (t) => {
     await openFirst();
-    const overview = attachOverview(first);
-    const scans = trackScans();
+    const overview = attachOverview(t, first);
+    const scans = trackScans(t);
     const lease = main.consumeNavigationAdapter({
       handlesItem: (item) => item === first,
       managesEditorMarkers: true,
@@ -290,16 +294,16 @@ describe("navigation markers in visible editors", () => {
       },
     });
     subscriptions.add(lease);
-    expect(overview.rows()).toEqual([1]);
-    expect(lineRows(first)).toEqual([]);
+    assert.deepEqual(overview.rows(), [1]);
+    assert.deepEqual(lineRows(first), []);
     await changeFirst(() => first.setText(edited));
     await waitForFrames(() => true);
-    expect(scans).not.toHaveBeenCalled();
-    expect(overview.rows()).toEqual([1]);
+    assert.equal(scans.mock.callCount(), 0);
+    assert.deepEqual(overview.rows(), [1]);
     lease.dispose();
     await waitForOutline(first, "Second");
-    expect(overview.rows()).toEqual([2, 4]);
-    expect(lineRows(first)).toEqual([2, 4]);
-    expect(scans).toHaveBeenCalledTimes(1);
+    assert.deepEqual(overview.rows(), [2, 4]);
+    assert.deepEqual(lineRows(first), [2, 4]);
+    assert.equal(scans.mock.callCount(), 1);
   });
 });

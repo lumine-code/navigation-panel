@@ -1,6 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 
 describe("navigation-panel with split editors sharing a buffer", () => {
   let main, tree, leftPane, rightPane, leftEditor, rightEditor;
@@ -21,16 +23,16 @@ describe("navigation-panel with split editors sharing a buffer", () => {
         headerTexts(".navigation-block.visible").join() === `${section},${child}`,
       { description: `outline tracing ${section} in the active split` },
     );
-    expect(main.builtinEditorAdapter.activeObserver.editor).toBe(editor);
-    expect(headerTexts(".navigation-block.current")).toEqual([child]);
-    expect(headerTexts(".navigation-block.visible")).toEqual([section, child]);
+    assert.equal(main.builtinEditorAdapter.activeObserver.editor, editor);
+    assert.deepEqual(headerTexts(".navigation-block.current"), [child]);
+    assert.deepEqual(headerTexts(".navigation-block.visible"), [section, child]);
   }
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     const workspaceElement = lumine.views.getView(lumine.workspace);
     workspaceElement.style.width = "800px";
     workspaceElement.style.height = "400px";
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     lumine.config.set("navigation-panel.panel.traceVisible", true);
     lumine.config.set("navigation-panel.panel.visibility", 1);
     main = (await lumine.packages.activatePackage(packageRoot)).mainModule;
@@ -49,7 +51,13 @@ describe("navigation-panel with split editors sharing a buffer", () => {
       ].join("\n"),
     );
     leftEditor.setCursorBufferPosition([1, 0]);
-    spyOn(leftEditor, "getVisibleRowRange").and.returnValue([0, 10]);
+    t.mock.method(
+      leftEditor,
+      "getVisibleRowRange",
+      ((value) => () => {
+        return value;
+      })([0, 10]),
+    );
     await leftEditor.getBuffer().getLanguageMode().ready;
     await waitForFrames(() => main.editor === leftEditor && main.headers?.length === 2);
 
@@ -61,10 +69,16 @@ describe("navigation-panel with split editors sharing a buffer", () => {
       })
     ).pane;
     rightEditor = rightPane.getActiveItem();
-    expect(rightEditor).not.toBe(leftEditor);
-    expect(rightEditor.getBuffer()).toBe(leftEditor.getBuffer());
+    assert.notEqual(rightEditor, leftEditor);
+    assert.equal(rightEditor.getBuffer(), leftEditor.getBuffer());
     rightEditor.setCursorBufferPosition([41, 0]);
-    spyOn(rightEditor, "getVisibleRowRange").and.returnValue([40, 50]);
+    t.mock.method(
+      rightEditor,
+      "getVisibleRowRange",
+      ((value) => () => {
+        return value;
+      })([40, 50]),
+    );
     main.open();
     tree = main.navigationTree;
     await expectPanelFor(rightEditor, "Second");
@@ -83,22 +97,30 @@ describe("navigation-panel with split editors sharing a buffer", () => {
     ]) {
       pane.activate();
       await expectPanelFor(editor, section);
-      expect(lumine.views.getView(editor).contains(document.activeElement)).toBe(true);
+      assert.equal(lumine.views.getView(editor).contains(document.activeElement), true);
     }
   });
 
-  it("replaces visibility from a scrolled split when the next viewport matches the previous render", async () => {
+  it("replaces visibility from a scrolled split when the next viewport matches the previous render", async (t) => {
     leftEditor.setCursorBufferPosition([41, 0]);
-    leftEditor.getVisibleRowRange.and.returnValue([40, 50]);
-    rightEditor.getVisibleRowRange.and.returnValue([0, 10]);
+    leftEditor.getVisibleRowRange.mock.mockImplementation(
+      ((value) => () => {
+        return value;
+      })([40, 50]),
+    );
+    rightEditor.getVisibleRowRange.mock.mockImplementation(
+      ((value) => () => {
+        return value;
+      })([0, 10]),
+    );
     main.builtinEditorAdapter.activeObserver.handleVisibleChange();
     await waitForFrames(
       () => headerTexts(".navigation-block.visible").join() === "First,First child",
       { description: "viewport-only tracing in the outgoing split" },
     );
-    expect(headerTexts(".navigation-block.current")).toEqual(["Second child"]);
+    assert.deepEqual(headerTexts(".navigation-block.current"), ["Second child"]);
 
-    const scrollToElement = spyOn(tree, "scrollToElement").and.callThrough();
+    const scrollToElement = t.mock.method(tree, "scrollToElement");
     leftPane.activate();
     await waitForFrames(
       () =>
@@ -108,39 +130,44 @@ describe("navigation-panel with split editors sharing a buffer", () => {
       { description: "the incoming split's headers and viewport" },
     );
     await waitForFrames(() => true);
-    expect(main.builtinEditorAdapter.activeObserver.editor).toBe(leftEditor);
-    expect(headerTexts(".navigation-block.current")).toEqual(["Second child"]);
-    expect(headerTexts(".navigation-block.visible")).toEqual(["Second", "Second child"]);
-    expect(scrollToElement).toHaveBeenCalled();
-    expect(
-      scrollToElement.calls
-        .mostRecent()
-        .args[0].querySelector(".navigation-text")
+    assert.equal(main.builtinEditorAdapter.activeObserver.editor, leftEditor);
+    assert.deepEqual(headerTexts(".navigation-block.current"), ["Second child"]);
+    assert.deepEqual(headerTexts(".navigation-block.visible"), ["Second", "Second child"]);
+    assert.ok(scrollToElement.mock.callCount() > 0);
+    assert.equal(
+      scrollToElement.mock.calls
+        .at(-1)
+        .arguments[0].querySelector(".navigation-text")
         .textContent.trim(),
-    ).toBe("Second");
+      "Second",
+    );
   });
 
-  it("preserves viewport tracing when a cursor change redraws the same split", async () => {
-    rightEditor.getVisibleRowRange.and.returnValue([0, 10]);
+  it("preserves viewport tracing when a cursor change redraws the same split", async (t) => {
+    rightEditor.getVisibleRowRange.mock.mockImplementation(
+      ((value) => () => {
+        return value;
+      })([0, 10]),
+    );
     main.builtinEditorAdapter.activeObserver.handleVisibleChange();
     await waitForFrames(
       () => headerTexts(".navigation-block.visible").join() === "First,First child",
       { description: "viewport tracing before the cursor change" },
     );
-    const publish = spyOn(main, "updateAdapterHeaders").and.callThrough();
+    const publish = t.mock.method(main, "updateAdapterHeaders");
 
     rightEditor.setCursorBufferPosition([0, 0]);
     await waitForFrames(() => headerTexts(".navigation-block.current").join() === "First", {
       description: "the current header after the cursor change",
     });
 
-    expect(publish).toHaveBeenCalled();
-    expect(publish.calls.mostRecent().args[1]?.visibilityChanges).toBeUndefined();
-    expect(headerTexts(".navigation-block.visible")).toEqual(["First", "First child"]);
+    assert.ok(publish.mock.callCount() > 0);
+    assert.equal(publish.mock.calls.at(-1).arguments[1]?.visibilityChanges, undefined);
+    assert.deepEqual(headerTexts(".navigation-block.visible"), ["First", "First child"]);
   });
 
-  it("retargets navigation actions to the active editor in the shared buffer", async () => {
-    const navigate = spyOn(main.builtinEditorAdapter, "navigateTo").and.callThrough();
+  it("retargets navigation actions to the active editor in the shared buffer", async (t) => {
+    const navigate = t.mock.method(main.builtinEditorAdapter, "navigateTo");
     for (const [pane, editor, section, inactiveEditor] of [
       [leftPane, leftEditor, "First", rightEditor],
       [rightPane, rightEditor, "Second", leftEditor],
@@ -150,29 +177,34 @@ describe("navigation-panel with split editors sharing a buffer", () => {
       await expectPanelFor(editor, section);
       const inactivePosition = inactiveEditor.getCursorBufferPosition();
       await main.headers[0].navigate({ focus: false });
-      expect(navigate.calls.mostRecent().args[0]).toBe(editor);
-      expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
-      expect(inactiveEditor.getCursorBufferPosition()).toEqual(inactivePosition);
+      assert.equal(navigate.mock.calls.at(-1).arguments[0], editor);
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
+      assert.deepEqual(inactiveEditor.getCursorBufferPosition(), inactivePosition);
       editor.setCursorBufferPosition([section === "First" ? 1 : 41, 0]);
       await expectPanelFor(editor, section);
     }
   });
 
-  it("keeps the final split active after rapid switches and ignores inactive editor events", async () => {
+  it("keeps the final split active after rapid switches and ignores inactive editor events", async (t) => {
     for (const pane of [leftPane, rightPane, leftPane, rightPane, leftPane, rightPane]) {
       pane.activate();
     }
     await expectPanelFor(rightEditor, "Second");
-    const publish = spyOn(main, "updateAdapterHeaders").and.callThrough();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const publish = t.mock.method(main, "updateAdapterHeaders");
     leftEditor.setCursorBufferPosition([0, 0]);
-    leftEditor.getVisibleRowRange.and.returnValue([60, 70]);
+    leftEditor.getVisibleRowRange.mock.mockImplementation(
+      ((value) => () => {
+        return value;
+      })([60, 70]),
+    );
     lumine.views.getView(leftEditor).setScrollTop(300);
-    advanceClock(100);
+    t.mock.timers.tick(100);
     await flushMicrotasks();
     await expectPanelFor(rightEditor, "Second");
-    expect(publish).not.toHaveBeenCalled();
-    expect(main.editor).toBe(rightEditor);
-    expect(main.headers[1].children[0].currentCount).toBe(1);
-    expect(main.headers[0].children[0].currentCount).toBe(0);
+    assert.equal(publish.mock.callCount(), 0);
+    assert.equal(main.editor, rightEditor);
+    assert.equal(main.headers[1].children[0].currentCount, 1);
+    assert.ok(main.headers[0].children[0].currentCount === 0);
   });
 });

@@ -1,6 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.join(__dirname, "../..");
 const heading = "//$// Heading";
 
 describe("navigation-panel editor markers", () => {
@@ -9,7 +11,7 @@ describe("navigation-panel editor markers", () => {
   beforeEach(async () => {
     const workspaceElement = lumine.views.getView(lumine.workspace);
     workspaceElement.style.cssText = "width:1000px;height:500px";
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     await lumine.packages.activatePackage(packageRoot);
     lumine.config.set("navigation-panel.editor.markLines", true);
     lumine.config.set("navigation-panel.editor.markerType", "line");
@@ -17,8 +19,8 @@ describe("navigation-panel editor markers", () => {
     lumine.config.set("navigation-panel.editor.maxHeadingDepth", 9);
     // Package unload tears down its module cache. Use this generation's
     // constructors rather than retaining them at the top of the spec.
-    const { EditorMarkers } = require("../lib/editor-markers");
-    const { ScannerJavascript } = require("../lib/scanner-javascript");
+    const { EditorMarkers } = require("../../lib/editor-markers");
+    const { ScannerJavascript } = require("../../lib/scanner-javascript");
     editor = await lumine.workspace.open();
     markers = new EditorMarkers();
     scanner = new ScannerJavascript(editor.getBuffer());
@@ -55,18 +57,21 @@ describe("navigation-panel editor markers", () => {
   }
 
   function expectVisible(marker, row) {
-    expect(marker.isDestroyed()).toBe(false);
-    expect(marker.isValid()).toBe(true);
-    expect(marker.getStartPosition().row).toBe(row);
+    assert.equal(marker.isDestroyed(), false);
+    assert.equal(marker.isValid(), true);
+    assert.equal(marker.getStartPosition().row, row);
     const decoration = decorations().find(([id]) => id.endsWith(`-${marker.id}`))?.[1];
-    expect(decoration).toBeDefined();
-    expect(decoration?.properties.type).toBe("line");
-    expect(decoration?.bufferRange).toEqual(marker.getRange());
+    assert.notEqual(decoration, undefined);
+    assert.equal(decoration?.properties.type, "line");
+    assert.deepEqual(decoration?.bufferRange, marker.getRange());
   }
 
   function expectHidden(marker) {
-    expect(marker.isValid()).toBe(false);
-    expect(decorations().some(([id]) => id.endsWith(`-${marker.id}`))).toBe(false);
+    assert.equal(marker.isValid(), false);
+    assert.equal(
+      decorations().some(([id]) => id.endsWith(`-${marker.id}`)),
+      false,
+    );
   }
 
   async function observeWithPackage() {
@@ -82,24 +87,24 @@ describe("navigation-panel editor markers", () => {
     return { main, grammar };
   }
 
-  it("clears headers and markers without scanning while None is selected, then resumes", async () => {
+  it("clears headers and markers without scanning while None is selected, then resumes", async (t) => {
     const { main, grammar } = await observeWithPackage();
-    const { ScannerJavascript } = require("../lib/scanner-javascript");
-    const scan = spyOn(ScannerJavascript.prototype, "getHeaders").and.callThrough();
-    const read = spyOn(editor, "getText").and.callThrough();
+    const { ScannerJavascript } = require("../../lib/scanner-javascript");
+    const scan = t.mock.method(ScannerJavascript.prototype, "getHeaders");
+    const read = t.mock.method(editor, "getText");
 
     lumine.grammars.assignGrammar(editor, lumine.grammars.nullGrammar);
-    expect(main.headers).toBeNull();
-    expect(layerMarkers(1)).toEqual([]);
-    expect(editor.getLastCursor().navigationItems).toEqual([]);
+    assert.equal(main.headers, null);
+    assert.deepEqual(layerMarkers(1), []);
+    assert.deepEqual(editor.getLastCursor().navigationItems, []);
     editor.buffer.emitDidStopChangingEvent();
     await new Promise((resolve) => lumine.views.updateDocument(resolve));
-    expect(scan).not.toHaveBeenCalled();
-    expect(read).not.toHaveBeenCalled();
+    assert.equal(scan.mock.callCount(), 0);
+    assert.equal(read.mock.callCount(), 0);
 
     lumine.grammars.assignGrammar(editor, grammar);
     await conditionPromise(() => main.headers?.length === 1);
-    expect(layerMarkers(1).length).toBe(1);
+    assert.equal(layerMarkers(1).length, 1);
   });
 
   it("clears and resumes markers when a visible inactive document changes grammar", async () => {
@@ -110,10 +115,10 @@ describe("navigation-panel editor markers", () => {
         () => editor.getElement().isVisible() && active.getElement().isVisible(),
       );
       lumine.grammars.assignGrammar(editor, lumine.grammars.nullGrammar);
-      expect(layerMarkers(1)).toEqual([]);
+      assert.deepEqual(layerMarkers(1), []);
       lumine.grammars.assignGrammar(editor, grammar);
       await conditionPromise(() => layerMarkers(1).length === 1);
-      expect(lumine.workspace.getActiveTextEditor()).toBe(active);
+      assert.equal(lumine.workspace.getActiveTextEditor(), active);
     } finally {
       active.destroy();
     }
@@ -121,59 +126,59 @@ describe("navigation-panel editor markers", () => {
 
   it("shares layers with later splits and releases each view's decorations once", () => {
     const first = markers.observeEditor(editor);
-    expect(markers.observeEditor(editor)).toBe(first);
+    assert.equal(markers.observeEditor(editor), first);
     const layer = markers.getLayer(editor, 1);
     const sibling = editor.copy();
     try {
       const second = markers.observeEditor(sibling);
-      expect(markers.getLayer(sibling, 1)).toBe(layer);
-      expect(decorations(sibling).length).toBe(1);
-      expect(decorations().length).toBe(1);
+      assert.equal(markers.getLayer(sibling, 1), layer);
+      assert.equal(decorations(sibling).length, 1);
+      assert.equal(decorations().length, 1);
       setText("//$// Root\n//$$// Child");
       const childLayer = markers.getLayer(editor, 2);
-      expect(decorations(sibling).length).toBe(2);
-      expect(decorations().length).toBe(2);
+      assert.equal(decorations(sibling).length, 2);
+      assert.equal(decorations().length, 2);
       first.dispose();
-      expect(decorations()).toEqual([]);
-      expect(layer.isDestroyed()).toBeFalse();
-      expect(decorations(sibling).length).toBe(2);
+      assert.deepEqual(decorations(), []);
+      assert.equal(layer.isDestroyed(), false);
+      assert.equal(decorations(sibling).length, 2);
       second.dispose();
-      expect(layer.isDestroyed()).toBeTrue();
-      expect(childLayer.isDestroyed()).toBeTrue();
-      expect(decorations(sibling)).toEqual([]);
+      assert.equal(layer.isDestroyed(), true);
+      assert.equal(childLayer.isDestroyed(), true);
+      assert.deepEqual(decorations(sibling), []);
     } finally {
       sibling.destroy();
     }
   });
 
   it("keeps layers private to each owner and invalidates only the cleared result", () => {
-    const { EditorMarkers } = require("../lib/editor-markers");
+    const { EditorMarkers } = require("../../lib/editor-markers");
     const other = new EditorMarkers();
     const headers = scanner.getHeaders();
     try {
       markers.refresh(editor, headers);
       other.refresh(editor, headers);
-      expect(other.getLayer(editor, 1)).not.toBe(markers.getLayer(editor, 1));
-      expect(decorations().length).toBe(2);
+      assert.notEqual(other.getLayer(editor, 1), markers.getLayer(editor, 1));
+      assert.equal(decorations().length, 2);
       markers.clear(editor);
-      expect(markers.isCurrent(editor, headers)).toBeFalse();
-      expect(other.isCurrent(editor, headers)).toBeTrue();
-      expect(decorations().length).toBe(1);
+      assert.equal(markers.isCurrent(editor, headers), false);
+      assert.equal(other.isCurrent(editor, headers), true);
+      assert.equal(decorations().length, 1);
     } finally {
       other.destroy();
     }
-    expect(decorations()).toEqual([]);
+    assert.deepEqual(decorations(), []);
   });
 
-  it("publishes one decoration update for a whole outline refresh", () => {
+  it("publishes one decoration update for a whole outline refresh", (t) => {
     editor.setText(Array(100).fill("//$// Heading\n//$$// Child").join("\n"));
-    const updated = jasmine.createSpy("decoration update");
+    const updated = t.mock.fn();
     const subscription = editor.onDidUpdateDecorations(updated);
     try {
       refresh();
-      expect(updated).toHaveBeenCalledTimes(1);
-      expect(layerMarkers(1).length).toBe(100);
-      expect(layerMarkers(2).length).toBe(100);
+      assert.equal(updated.mock.callCount(), 1);
+      assert.equal(layerMarkers(1).length, 100);
+      assert.equal(layerMarkers(2).length, 100);
     } finally {
       subscription.dispose();
     }
@@ -183,20 +188,20 @@ describe("navigation-panel editor markers", () => {
     const other = lumine.workspace.buildTextEditor();
     try {
       other.setText(heading);
-      const { ScannerJavascript } = require("../lib/scanner-javascript");
+      const { ScannerJavascript } = require("../../lib/scanner-javascript");
       const headers = new ScannerJavascript(other.getBuffer()).getHeaders();
       markers.refresh(other, headers);
       const layer = markers.getLayer(other, 1);
       markers.clearBuffer(other.getBuffer());
-      expect(layer.isDestroyed()).toBeTrue();
-      expect(markers.isCurrent(other, headers)).toBeFalse();
-      expect(decorations(other)).toEqual([]);
-      expect(decorations().length).toBe(1);
+      assert.equal(layer.isDestroyed(), true);
+      assert.equal(markers.isCurrent(other, headers), false);
+      assert.deepEqual(decorations(other), []);
+      assert.equal(decorations().length, 1);
       markers.refresh(other, headers);
-      expect(decorations(other).length).toBe(1);
+      assert.equal(decorations(other).length, 1);
       markers.clearAll();
-      expect(decorations(other)).toEqual([]);
-      expect(decorations()).toEqual([]);
+      assert.deepEqual(decorations(other), []);
+      assert.deepEqual(decorations(), []);
     } finally {
       other.destroy();
     }
@@ -206,23 +211,23 @@ describe("navigation-panel editor markers", () => {
     await observeWithPackage();
     const buffer = editor.getBuffer();
     const layer = markers.getLayer(editor, 1);
-    expect(decorations().length).toBe(1);
+    assert.equal(decorations().length, 1);
     await lumine.packages.deactivatePackage("navigation-panel");
-    expect(layer.isDestroyed()).toBeTrue();
-    expect(buffer.getMarkerLayer(layer.id)).toBeUndefined();
-    expect(decorations()).toEqual([]);
+    assert.equal(layer.isDestroyed(), true);
+    assert.equal(buffer.getMarkerLayer(layer.id), undefined);
+    assert.deepEqual(decorations(), []);
 
     const main = (await lumine.packages.activatePackage(packageRoot)).mainModule;
     main.getNavigationTree();
     markers = main.markers;
     await conditionPromise(() => layerMarkers(1).length === 1);
-    expect(markers.getLayer(editor, 1)).not.toBe(layer);
-    expect(decorations().length).toBe(1);
+    assert.notEqual(markers.getLayer(editor, 1), layer);
+    assert.equal(decorations().length, 1);
   });
 
-  it("keeps the background through title insertion, deletion, and replacement before scanning", () => {
+  it("keeps the background through title insertion, deletion, and replacement before scanning", (t) => {
     const marker = layerMarkers(1)[0];
-    const rescan = spyOn(markers, "refresh").and.callThrough();
+    const rescan = t.mock.method(markers, "refresh");
     const buffer = editor.getBuffer();
 
     buffer.insert([0, 9], "new ");
@@ -249,8 +254,8 @@ describe("navigation-panel editor markers", () => {
     );
     expectVisible(marker, 0);
 
-    expect(rescan).not.toHaveBeenCalled();
-    expect(layerMarkers(1)).toEqual([marker]);
+    assert.equal(rescan.mock.callCount(), 0);
+    assert.deepEqual(layerMarkers(1), [marker]);
   });
 
   it("hides the background when the complete heading range is replaced until the next scan", () => {
@@ -259,16 +264,16 @@ describe("navigation-panel editor markers", () => {
 
     editor.getBuffer().setTextInRange(marker.getRange(), replacement);
     expectHidden(marker);
-    expect(layerMarkers(1)).toEqual([marker]);
+    assert.deepEqual(layerMarkers(1), [marker]);
 
     refresh();
     const updated = layerMarkers(1)[0];
     expectVisible(updated, 0);
-    expect(updated.getRange().serialize()).toEqual([
+    assert.deepEqual(updated.getRange().serialize(), [
       [0, 0],
       [0, replacement.length],
     ]);
-    expect(decorations().length).toBe(1);
+    assert.equal(decorations().length, 1);
   });
 
   it("follows line shifts and keeps Enter at either boundary outside the heading", () => {
@@ -279,13 +284,13 @@ describe("navigation-panel editor markers", () => {
     expectVisible(marker, 1);
     buffer.insert(marker.getEndPosition(), "\n");
     expectVisible(marker, 1);
-    expect(marker.getRange().serialize()).toEqual([
+    assert.deepEqual(marker.getRange().serialize(), [
       [1, 0],
       [1, heading.length],
     ]);
     buffer.insert(marker.getStartPosition(), "\n");
     expectVisible(marker, 2);
-    expect(marker.getRange().serialize()).toEqual([
+    assert.deepEqual(marker.getRange().serialize(), [
       [2, 0],
       [2, heading.length],
     ]);
@@ -294,7 +299,7 @@ describe("navigation-panel editor markers", () => {
       [1, 0],
     ]);
     expectVisible(marker, 1);
-    expect(marker.getRange().serialize()).toEqual([
+    assert.deepEqual(marker.getRange().serialize(), [
       [1, 0],
       [1, heading.length],
     ]);
@@ -310,8 +315,8 @@ describe("navigation-panel editor markers", () => {
     ]);
     expectVisible(annotationMarker, 0);
     refresh();
-    expect(layerMarkers(1)).toEqual([]);
-    expect(decorations()).toEqual([]);
+    assert.deepEqual(layerMarkers(1), []);
+    assert.deepEqual(decorations(), []);
 
     setText(`${heading}\nbody`);
     const deletedMarker = layerMarkers(1)[0];
@@ -321,8 +326,8 @@ describe("navigation-panel editor markers", () => {
     ]);
     expectHidden(deletedMarker);
     refresh();
-    expect(layerMarkers(1)).toEqual([]);
-    expect(decorations()).toEqual([]);
+    assert.deepEqual(layerMarkers(1), []);
+    assert.deepEqual(decorations(), []);
   });
 
   it("updates the background level on the next scan", () => {
@@ -336,16 +341,20 @@ describe("navigation-panel editor markers", () => {
     ]);
     expectVisible(childMarker, 1);
     const oldDecoration = decorations().find(([id]) => id.endsWith(`-${childMarker.id}`))?.[1];
-    expect(oldDecoration?.properties.class).toContain("navigation-marker-2");
+    assert.ok(oldDecoration?.properties.class.includes("navigation-marker-2"));
 
     refresh();
-    expect(layerMarkers(2)).toEqual([]);
-    expect(childLayer.isDestroyed()).toBeTrue();
-    expect(layerMarkers(1).map((marker) => marker.getStartPosition().row)).toEqual([0, 1]);
+    assert.deepEqual(layerMarkers(2), []);
+    assert.equal(childLayer.isDestroyed(), true);
+    assert.deepEqual(
+      layerMarkers(1).map((marker) => marker.getStartPosition().row),
+      [0, 1],
+    );
     const updated = layerMarkers(1).find((marker) => marker.getStartPosition().row === 1);
     expectVisible(updated, 1);
-    expect(
+    assert.equal(
       decorations().every(([, state]) => state.properties.class.includes("navigation-marker-1")),
-    ).toBe(true);
+      true,
+    );
   });
 });
