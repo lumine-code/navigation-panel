@@ -1211,13 +1211,24 @@ describe("navigation-panel", () => {
     function installAnimationFrameHarness(t) {
       let nextId = 1;
       const pending = new Map();
-      t.mock.method(window, "requestAnimationFrame", (callback) => {
-        const id = nextId++;
-        pending.set(id, callback);
-        return id;
-      });
-      t.mock.method(window, "cancelAnimationFrame", (id) => pending.delete(id));
+      // Keep the application and Etch on their real frame scheduler. The
+      // outline's animation clock must never swallow a cleanup frame.
+      const clock = {
+        requestAnimationFrame: t.mock.fn((callback) => {
+          const id = nextId++;
+          pending.set(id, callback);
+          return id;
+        }),
+        cancelAnimationFrame: t.mock.fn((id) => pending.delete(id)),
+      };
+      for (const frame of [tree.scrollFrame, tree.revealFrame]) {
+        const schedule = frame.schedule.bind(frame);
+        t.mock.method(frame, "schedule", (owner, callback) =>
+          schedule(owner === window ? clock : owner, callback),
+        );
+      }
       return {
+        ...clock,
         pendingCount: () => pending.size,
         pendingId: () => pending.keys().next().value,
         step(timestamp) {
@@ -1246,11 +1257,10 @@ describe("navigation-panel", () => {
       };
     }
 
-    afterEach(() => {
-      if (tree) {
-        tree.destroy();
-        tree = null;
-      }
+    afterEach(async () => {
+      const current = tree;
+      tree = null;
+      await current?.destroy();
     });
 
     it("navigates, collapses and follows headings outside a large mounted window", async () => {
@@ -1298,10 +1308,10 @@ describe("navigation-panel", () => {
       assert.equal(frames.pendingCount(), 1);
       frames.step(0);
       const pendingFrame = frames.pendingId();
-      const frameRequests = window.requestAnimationFrame.mock.callCount();
+      const frameRequests = frames.requestAnimationFrame.mock.callCount();
 
       tree.scrollToElement({ offsetTop: 600 });
-      assert.equal(window.requestAnimationFrame.mock.callCount(), frameRequests);
+      assert.equal(frames.requestAnimationFrame.mock.callCount(), frameRequests);
       assert.equal(frames.pendingId(), pendingFrame);
       assert.equal(frames.pendingCount(), 1);
       assert.equal(tree.scrollTargetTop, 515);
@@ -1332,7 +1342,7 @@ describe("navigation-panel", () => {
       const pendingFrame = frames.pendingId();
       tree.scrollToElement({ offsetTop: 40 });
 
-      assert.deepEqual(globalThis.callArgs(window.cancelAnimationFrame), [[pendingFrame]]);
+      assert.deepEqual(globalThis.callArgs(frames.cancelAnimationFrame), [[pendingFrame]]);
       assert.equal(tree.scrollTargetTop, null);
       assert.equal(tree.scrollFrame.pending, false);
       assert.equal(frames.pendingCount(), 0);
@@ -1354,7 +1364,7 @@ describe("navigation-panel", () => {
       assert.equal(frames.pendingCount(), 0);
     });
 
-    it("coalesces requests to reveal the selection and cancels them when tracking ends", (t) => {
+    it("coalesces requests to reveal the selection and cancels them when tracking ends", async (t) => {
       tree = new NavigationTree();
       const frames = installAnimationFrameHarness(t);
       const reveal = t.mock.method(tree, "scrollToSelectedHeader", () => {});
@@ -1372,10 +1382,11 @@ describe("navigation-panel", () => {
       tree.resetSource();
       assert.equal(frames.pendingCount(), 0);
       request();
-      const stale = window.requestAnimationFrame.mock.calls.at(-1).arguments[0];
-      tree.destroy();
+      const stale = frames.requestAnimationFrame.mock.calls.at(-1).arguments[0];
+      const destroyed = tree.destroy();
       stale(32);
       assert.equal(reveal.mock.callCount(), 1);
+      await destroyed;
     });
 
     it("transfers a pending scroll to the adopted document and ignores the old frame", (t) => {
@@ -1383,7 +1394,7 @@ describe("navigation-panel", () => {
       attachFakeScroller();
       const frames = installAnimationFrameHarness(t);
       tree.animateScrollTo(500);
-      const stale = window.requestAnimationFrame.mock.calls.at(-1).arguments[0];
+      const stale = frames.requestAnimationFrame.mock.calls.at(-1).arguments[0];
       const destination = {
         requestAnimationFrame: t.mock.fn(globalThis.mockResult.sequence([1, 2])),
         cancelAnimationFrame: t.mock.fn(),
