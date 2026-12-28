@@ -643,22 +643,40 @@ describe("navigation-panel", () => {
       assert.equal(second.visibility, 0);
     });
 
-    it("traces only while the navigation tree is the visible dock item", (t) => {
+    it("suspends tracing and windowed header reveals while the document is hidden", async (t) => {
       lumine.config.set("navigation-panel.panel.traceVisible", true);
-      const tree = mainModule.getNavigationTree();
-      const pane = { getActiveItem: () => tree };
-      const container = { isVisible: () => true };
-      t.mock.method(lumine.workspace, "paneForItem", () => pane);
-      t.mock.method(lumine.workspace, "paneContainerForItem", () => container);
-
+      const tree = mainModule.open();
+      const owner = tree.element.ownerDocument;
+      const previous = Object.getOwnPropertyDescriptor(owner, "visibilityState");
+      const headers = Array.from({ length: 240 }, (_, index) => ({
+        id: "heading-" + index,
+        text: "Heading " + index,
+        classList: [],
+        children: [],
+        currentCount: index === 220 ? 1 : 0,
+      }));
+      const follow = t.mock.method(tree, "followOffset");
       assert.equal(mainModule.builtinEditorAdapter.traceVisible(), true);
-
-      t.mock.method(container, "isVisible", () => false);
-      assert.equal(mainModule.builtinEditorAdapter.traceVisible(), false);
-
-      container.isVisible.mock.mockImplementation(() => true);
-      t.mock.method(pane, "getActiveItem", globalThis.mockResult.value({}));
-      assert.equal(mainModule.builtinEditorAdapter.traceVisible(), false);
+      let state = "hidden";
+      Object.defineProperty(owner, "visibilityState", { configurable: true, get: () => state });
+      try {
+        owner.dispatchEvent(new Event("visibilitychange"));
+        assert.equal(mainModule.builtinEditorAdapter.traceVisible(), false);
+        tree.beginInitialization(headers);
+        tree.update(headers, { instant: true, synchronous: true });
+        tree.endInitialization();
+        assert.ok(tree.headerWindow);
+        assert.equal(follow.mock.callCount(), 0);
+        state = "visible";
+        owner.dispatchEvent(new Event("visibilitychange"));
+        assert.equal(mainModule.builtinEditorAdapter.traceVisible(), true);
+        await pollUntil(() => follow.mock.callCount() > 0);
+        assert.equal(tree.headerWindow.followIndex(), 220);
+      } finally {
+        if (previous) Object.defineProperty(owner, "visibilityState", previous);
+        else delete owner.visibilityState;
+        owner.dispatchEvent(new Event("visibilitychange"));
+      }
     });
 
     it("does not revive a completed focus-current command during viewport updates", () => {

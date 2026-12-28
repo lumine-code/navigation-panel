@@ -87,6 +87,52 @@ describe("cached text editor navigation across tabs", () => {
     second?.destroy();
   });
 
+  it("follows the latest outline on direct tab and dock reveals", async (t) => {
+    const pane = lumine.workspace.paneForItem(tree);
+    const dock = lumine.workspace.paneContainerForItem(tree);
+    const other = {
+      element: document.createElement("section"),
+      getTitle: () => "Other panel",
+      getAllowedLocations: () => ["left", "right"],
+      canCopy: () => false,
+    };
+    const follow = t.mock.method(tree, "scrollToElement");
+    const refresh = t.mock.method(main.builtinEditorAdapter, "refreshVisible");
+    const trace = () => main.builtinEditorAdapter.traceVisible();
+    assert.ok(trace());
+    tree.scrollFrame.schedule(window, t.mock.fn());
+    pane.activateItem(other);
+    assert.equal(tree.scrollFrame.pending, false);
+    assert.equal(trace(), false);
+    await activate(first);
+    assert.equal(main.headers[0].text, "A first");
+    assert.equal(follow.mock.callCount(), 0);
+
+    // Hide the dock before its queued reveal can read the previous source.
+    pane.activateItem(tree);
+    assert.ok(trace());
+    dock.hide();
+    assert.equal(trace(), false);
+    await activate(second);
+    assert.equal(main.headers[0].text, "B first");
+    assert.equal(follow.mock.callCount(), 0);
+    assert.equal(refresh.mock.callCount(), 0);
+
+    dock.show();
+    await conditionPromise(() => follow.mock.callCount() > 0, "follow after dock reveal");
+    assert.equal(refresh.mock.callCount(), 1);
+    assert.ok(follow.mock.calls.at(-1).arguments[0].textContent.includes("B second"));
+    pane.activateItem(other);
+    follow.mock.resetCalls();
+    await activate(first);
+    assert.equal(follow.mock.callCount(), 0);
+    pane.activateItem(tree);
+    await conditionPromise(() => follow.mock.callCount() > 0, "follow after tab reveal");
+    assert.equal(refresh.mock.callCount(), 2);
+    assert.ok(follow.mock.calls.at(-1).arguments[0].textContent.includes("A first"));
+    assert.ok(lumine.workspace.getCenter().getActivePaneItem() === first);
+  });
+
   it("returns to unchanged tabs without rescanning and reconciles live cursor and viewport state", async (t) => {
     const calls = work(t);
     const ids = () => main.headers.flatMap((header) => [header.id, header.children[0].id]);
