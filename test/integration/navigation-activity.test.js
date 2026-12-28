@@ -54,7 +54,7 @@ describe("Navigation Panel command activity", () => {
   }
 
   it("keeps the scroll commands bound when the incomplete outline warning changes", async () => {
-    lumine.config.set("editor.smoothScrolling", false);
+    lumine.config.set("core.smoothScrolling", false);
     const scroller = tree.refs.navigationScroller;
     const incomplete = headers.slice();
     incomplete.outlineStatus = { complete: false, omittedRows: 1 };
@@ -68,7 +68,7 @@ describe("Navigation Panel command activity", () => {
   });
 
   it("stops a pending step when the next selected header is already visible", async (t) => {
-    lumine.config.set("editor.smoothScrolling", true);
+    lumine.config.set("core.smoothScrolling", true);
     const blocks = selectVisibleLeaf();
     const scroller = tree.refs.navigationScroller;
     const media = window.matchMedia.bind(window);
