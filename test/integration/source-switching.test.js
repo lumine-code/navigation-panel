@@ -53,6 +53,25 @@ describe("navigation source subscriptions", () => {
     await flushMicrotasks();
   }
 
+  it("clears the observed outline when switching to an unsupported item", async (t) => {
+    const target = item();
+    provider(t, target, "First");
+    await activate(target);
+    const events = [];
+    const subscription = main.provideNavigationHeaders().observeHeaders((owner, headers) => {
+      events.push([owner?.getTitle() ?? null, headers?.[0]?.text ?? null]);
+    });
+    try {
+      await activate(item("Unsupported"));
+      assert.deepEqual(events, [
+        ["Document", "First"],
+        [null, null],
+      ]);
+    } finally {
+      subscription.dispose();
+    }
+  });
+
   it("keeps an existing subscription and presentation when the same source is requested again", async (t) => {
     const target = item();
     const { adapter, stopped } = provider(t, target, "Heading");
@@ -107,6 +126,38 @@ describe("navigation source subscriptions", () => {
     assert.equal(first.stopped.mock.callCount(), 1);
     assert.equal(second.adapter.observeHeaders.mock.callCount(), 1);
     assert.equal(main.headers[0].text, "Second provider");
+  });
+
+  it("reloads an open list once for a synchronous switch and clears it while waiting", async (t) => {
+    const first = item("First");
+    const second = item("Second");
+    const third = item("Third");
+    provider(t, first, "A");
+    provider(t, second, "B");
+    let publish;
+    leases.push(
+      main.consumeNavigationAdapter({
+        handlesItem: (candidate) => candidate === third,
+        observeHeaders: (_item, callback) => {
+          publish = callback;
+          return new Disposable();
+        },
+      }),
+    );
+    await activate(first);
+    const list = main.navigationList;
+    const results = [];
+    t.mock.method(list.selectListHost, "isVisible", () => true);
+    t.mock.method(list.selectList, "reload", () => {
+      results.push(list.loadItems().items.map((entry) => entry.text));
+    });
+
+    await activate(second);
+    assert.deepEqual(results, [["B"]]);
+    await activate(third);
+    assert.deepEqual(results, [["B"], []]);
+    publish([{ text: "C", children: [] }]);
+    assert.deepEqual(results, [["B"], [], ["C"]]);
   });
 
   it("observes a generic adapter again after returning from another pane item", async (t) => {

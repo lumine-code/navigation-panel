@@ -106,6 +106,32 @@ describe("navigation-panel adapter navigation", () => {
     };
   }
 
+  it("highlights original letters and restores the full tree on Alt-click without a publication", async (t) => {
+    const setup = attach(t, [file("first", "Ægir"), file("second", "Łódź")]);
+    main.open();
+    const search = tree.refs.searchEditor;
+    for (const [query, label, highlighted] of [
+      ["ae", "Ægir", "Æ"],
+      ["gir", "Ægir", "gir"],
+      ["lodz", "Łódź", "Łódź"],
+    ]) {
+      search.setText(query);
+      await lumine.views.getNextUpdatePromise();
+      const match = tree.element.querySelector(".navigation-text");
+      assert.equal(match.textContent, label);
+      assert.equal(match.querySelector(".character-match")?.textContent, highlighted);
+    }
+    tree.element
+      .querySelector(".navigation-text")
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true }));
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(search.getText(), "");
+    assert.equal(tree.searches, null);
+    assert.equal(tree.element.querySelectorAll(".navigation-block").length, 4);
+    assert.equal(setup.navigateTo.mock.callCount(), 1);
+    assert.equal(setup.navigateTo.mock.calls[0].arguments[1].id, "second");
+  });
+
   it("keeps same-row files distinct and preserves their collapsed state when reordered", async (t) => {
     const first = file("file:a", "First Change");
     const second = file("file:b", "Second Change");
@@ -190,6 +216,7 @@ describe("navigation-panel adapter navigation", () => {
     headers[0].stackCount = 1;
     headers[0].children[0].currentCount = 1;
     const setup = attach(t, headers);
+    const collect = t.mock.method(main, "getVisibleHeadersFromTree");
 
     main.navigateHeader(1);
     assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:b");
@@ -199,9 +226,11 @@ describe("navigation-panel adapter navigation", () => {
     assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:a");
     main.navigateHeader(-1);
     assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:b:chunk");
+    assert.equal(collect.mock.callCount(), 1);
 
     setup.publish(headers);
     main.navigateHeader(-1);
+    assert.equal(collect.mock.callCount(), 2);
     assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:a");
   });
 
@@ -212,6 +241,36 @@ describe("navigation-panel adapter navigation", () => {
     const setup = attach(t, headers);
     main.navigateHeader(1);
     assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].id, "file:b");
+  });
+
+  it("applies category changes to cached list items and the next header", async (t) => {
+    const setup = attach(t, [
+      { text: "Plain", children: [] },
+      { text: "Styled", classList: ["separator"], children: [] },
+      { text: "Info", classList: ["info"], children: [] },
+      { text: "Error", classList: ["error"], children: [] },
+    ]);
+    const load = () => main.navigationList.loadItems()?.items.map((item) => item.text);
+    const all = ["Plain", "Styled", "Info", "Error"];
+    assert.deepEqual(load(), all);
+    assert.equal(load(), undefined);
+    main.navigateHeader(1);
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].text, "Plain");
+
+    tree.categoriesChange(["standard"], false);
+    await lumine.views.getNextUpdatePromise();
+    assert.deepEqual(load(), ["Info", "Error"]);
+    assert.deepEqual(
+      Array.from(tree.element.querySelectorAll(".navigation-text"), (item) => item.textContent),
+      ["Info", "Error"],
+    );
+    main.navigateHeader(1);
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].text, "Info");
+
+    await tree.destroy();
+    assert.deepEqual(load(), all);
+    main.navigateHeader(1);
+    assert.equal(setup.navigateTo.mock.calls.at(-1).arguments[1].text, "Plain");
   });
 
   it("stops observers and resets navigation when the active item or provider changes", (t) => {

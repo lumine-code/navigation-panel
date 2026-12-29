@@ -112,6 +112,256 @@ describe("adapter outline initialization", () => {
     assert.ok(top <= scroller.clientHeight * 0.85 + 1, `${text} at ${top}`);
   }
 
+  it("keeps the first wrapped row and its offset on every frame of a distant edit", async (t) => {
+    tree.textWrap = true;
+    scroller.style.width = "180px";
+    const outline = headers(-1, false, "Section", 5000);
+    for (const [index, item] of outline.entries())
+      item.text += " long title".repeat(4 + (index % 5));
+    const source = attach(t, outline);
+    await settle();
+    assert.ok(scroller.clientHeight >= 170 && scroller.clientWidth > 100);
+    for (const top of [12000, 36000, 78000]) {
+      scroller.scrollTop = top;
+      await settle();
+    }
+    const anchor = () => {
+      const top = scroller.getBoundingClientRect().top;
+      const block = [...scroller.querySelectorAll(".navigation-block")].find(
+        (node) => node.getBoundingClientRect().bottom > top,
+      );
+      assert.ok(block, "No rows in the scroll window");
+      const rect = block.getBoundingClientRect();
+      assert.ok(rect.top <= top + 1 && rect.height > 30, "Wrapped row covers the top edge");
+      return { block, offset: rect.top - top };
+    };
+    const before = anchor();
+    const index = Number(before.block.dataset.index);
+    assert.ok(index > 1000 && index < 4900);
+    const mount = t.mock.method(tree.headerWindow, "mount");
+    const replacement = outline.slice();
+    replacement[0] = { ...outline[0], text: "Renamed outside the viewport" };
+    source.publish(replacement, { instant: null });
+    for (let frame = 0; frame < 4; frame++) {
+      await new Promise(requestAnimationFrame);
+      const current = anchor();
+      assert.ok(current.block === before.block, `Retain the same visible row in frame ${frame}`);
+      assert.equal(current.offset, before.offset);
+      assert.equal(scroller.querySelector(".dock-loading, .panel-empty-state"), null);
+    }
+    assert.equal(mount.mock.callCount(), 0);
+    before.block.querySelector(".navigation-text").click();
+    assert.ok(
+      source.navigateTo.mock.calls.at(-1).arguments[1] === main.headers[index],
+      "The retained row navigates with its new header",
+    );
+  });
+
+  it("ranks only the last search, highlights mounted rows and tracks individual results", async (t) => {
+    const source = attach(t, headers(-1, false, "Section", 5000));
+    await settle();
+    const prepare = t.mock.method(lumine.tools.fuzzyMatcher, "setCandidates");
+    const highlight = t.mock.method(tree, "highlightMatchesInElement");
+    const filter = t.mock.method(tree, "filter");
+    const editor = tree.refs.searchEditor;
+    editor.setText("missing");
+    editor.setText("sec");
+    await waitForFrames(() => tree.searches?.length === 5000 && !tree.rowsSuspended, {
+      description: "last search across all candidate pages",
+    });
+    assert.equal(filter.mock.callCount(), 1);
+    assert.equal(tree.searches.length, 5000);
+    assert.ok(highlight.mock.callCount() > 0 && highlight.mock.callCount() < 100);
+    const first = scroller.querySelector(".navigation-block");
+    assert.equal(first.querySelector(".character-match").textContent, "Sec");
+    const sizes = prepare.mock.calls.map(({ arguments: [items] }) => items.length);
+    assert.ok(
+      sizes.reduce((a, b) => a + b) < 50,
+      "Consecutive numbered titles share one candidate per run and page",
+    );
+    assert.ok(Math.max(...sizes) <= 256, "Bound the synchronous preparation");
+    editor.setText("section");
+    await waitForFrames(() => !tree.rowsSuspended, { description: "refined search ready" });
+    assert.equal(prepare.mock.callCount(), sizes.length);
+    assert.ok(first === scroller.querySelector(".navigation-block"), "Retain the first match");
+    assert.equal(first.querySelector(".character-match").textContent, "Section");
+    const untouched = t.mock.fn(() => main.headers[2000]);
+    Object.defineProperty(tree.searches[2000], "sourceItem", { get: untouched });
+    source.publish(null, {
+      instant: true,
+      stateChanges: [{ path: [4300], currentCount: 1, stackCount: 1 }],
+    });
+    assert.equal(untouched.mock.callCount(), 0);
+    assert.equal(filter.mock.callCount(), 2);
+    await settle();
+    assert.equal(scroller.querySelector(".current .navigation-text")?.textContent, "Section 4300");
+    assert.equal(scroller.querySelector(".current .character-match")?.textContent, "Section");
+    assert.ok(highlight.mock.callCount() < 200);
+  });
+
+  it("reuses prepared titles after clearing the query and only prepares the renamed page", async (t) => {
+    const outline = headers(-1, false, "Section", 1000);
+    const source = attach(t, outline);
+    await settle();
+    const prepare = t.mock.method(lumine.tools.fuzzyMatcher, "setCandidates");
+    const editor = tree.refs.searchEditor;
+    editor.setText("section");
+    await waitForFrames(() => tree.searches?.length === 1000);
+    prepare.mock.resetCalls();
+    editor.setText("");
+    await waitForFrames(() => !tree.searches);
+    editor.setText("section");
+    await waitForFrames(() => tree.searches?.length === 1000);
+    assert.equal(prepare.mock.callCount(), 0);
+    const next = outline.slice();
+    next[600] = { ...next[600], text: "Renamed" };
+    source.publish(next, { instant: null });
+    await waitForFrames(() => tree.searches?.length === 999);
+    assert.equal(prepare.mock.callCount(), 1);
+    assert.ok(prepare.mock.calls[0].arguments[0].length <= 256);
+    assert.ok(tree.searches[0].sourceItem === main.headers[0], "New navigation owner");
+    assert.ok(tree.searches.every((item) => item.text !== "Renamed"));
+
+    prepare.mock.resetCalls();
+    const added = { text: "Section zero", id: "inserted", children: [] };
+    source.publish([added, ...next], { instant: null });
+    await waitForFrames(() => tree.searches?.length === 1000 && !tree.rowsSuspended);
+    assert.equal(prepare.mock.calls.length, 1);
+    assert.deepEqual(prepare.mock.calls[0].arguments[0], ["Section zero"]);
+    assert.ok(
+      tree.searches.find((result) => result.id === next[900].id).sourceItem === main.headers[901],
+      "A shifted page uses the new header objects",
+    );
+    editor.setText("900");
+    await waitForFrames(() => tree.searches?.length === 1);
+    assert.equal(scroller.querySelector(".character-match")?.textContent, "900");
+    scroller.querySelector(".navigation-text").click();
+    assert.ok(source.navigateTo.mock.calls[0].arguments[1] === main.headers[901], "Shifted action");
+  });
+
+  it("blocks old clicks and commands while the search or category is changing", async (t) => {
+    const outline = headers(-1, false, "Item", 1200);
+    outline[800].text = "Destination";
+    outline[800].classList = ["info"];
+    const source = attach(t, outline);
+    await settle();
+    const stale = scroller.querySelector(".navigation-text");
+    tree.refs.searchEditor.setText("dest");
+    stale.click();
+    tree.openSelectedHeader();
+    assert.equal(source.navigateTo.mock.callCount(), 0);
+    assert.ok(scroller.contains(stale), "Keep the last paint until the next result is ready");
+    await waitForFrames(() => tree.searches?.length === 1);
+    const result = scroller.querySelector(".navigation-text");
+    result.click();
+    assert.equal(source.navigateTo.mock.callCount(), 1);
+    assert.ok(source.navigateTo.mock.calls[0].arguments[1] === main.headers[800], "Latest result");
+    tree.categoriesChange(["info"], false);
+    result.click();
+    tree.openSelectedHeader();
+    assert.equal(source.navigateTo.mock.callCount(), 1);
+    await waitForFrames(() => scroller.querySelector(".panel-empty-state"));
+  });
+
+  it("retires an in-progress search when a provider publishes synchronously", async (t) => {
+    const source = attach(t, headers(-1, false, "Original", 1200));
+    await settle();
+    const next = headers(-1, false, "New", 1200);
+    next[600].text = "Original replacement";
+    const api = lumine.tools.fuzzyMatcher;
+    const build = api.setCandidates;
+    let replaced = false;
+    const prepare = t.mock.method(api, "setCandidates", (...args) => {
+      const matcher = build.apply(api, args);
+      if (!replaced) {
+        replaced = true;
+        source.publish(next, { instant: true, synchronous: true });
+        assert.equal(scroller.querySelector(".navigation-text")?.textContent, next[600].text);
+      }
+      return matcher;
+    });
+    tree.refs.searchEditor.setText("original");
+    await settle();
+    assert.ok(replaced, "A new publication interrupted the old search");
+    assert.equal(
+      prepare.mock.calls.filter(({ arguments: [texts] }) => texts[0].startsWith("Original "))
+        .length,
+      1,
+      "Stop at the interrupted page",
+    );
+    assert.equal(tree.searches.length, 1);
+    assert.ok(tree.searches[0].sourceItem === main.headers[600], "Only the new result remains");
+    assert.equal(tree.rowsSuspended, false);
+  });
+
+  it("commits the final query and the latest cursor state across page boundaries", async (t) => {
+    const outline = headers(-1, false, "Łódź", 1200);
+    for (const item of outline) item.text = "Łódź Ægir";
+    const source = attach(t, outline);
+    await settle();
+    const api = lumine.tools.fuzzyMatcher;
+    const build = api.setCandidates;
+    let changed = false;
+    t.mock.method(api, "setCandidates", (...args) => {
+      const matcher = build.apply(api, args);
+      if (!changed) {
+        changed = true;
+        tree.refs.searchEditor.setText("ae");
+        source.publish(null, {
+          instant: true,
+          stateChanges: [{ path: [900], currentCount: 1 }],
+        });
+      }
+      return matcher;
+    });
+    tree.refs.searchEditor.setText("zzzz");
+    await waitForFrames(() => scroller.querySelector(".current .character-match"), {
+      description: "replacement search with a current row on a later page",
+    });
+    assert.deepEqual(
+      tree.searches.map((item) => item.id),
+      outline.map((item) => item.id),
+    );
+    assert.equal(scroller.querySelector(".current").dataset.index, "900");
+    assert.equal(scroller.querySelector(".current .character-match").textContent, "Æ");
+  });
+
+  it("keeps a distant current heading visible before the first resize delivery", async (t) => {
+    tree.textWrap = true;
+    scroller.style.width = "155px";
+    const outline = headers(-1, false, "Section", 5000);
+    for (const item of outline) item.text += " long title".repeat(7);
+    const source = attach(t, outline);
+    await settle();
+    assert.ok(scroller.clientHeight >= 170 && scroller.clientWidth > 100, "Sized viewport");
+    let previous;
+    for (const index of [4300, 60, 4900]) {
+      const stateChanges = [{ path: [index], currentCount: 1 }];
+      if (previous != null) stateChanges.unshift({ path: [previous], currentCount: 0 });
+      source.publish(null, { instant: true, stateChanges });
+      const inspect = (phase) => {
+        const row = scroller.querySelector(".current");
+        assert.equal(Number(row?.dataset.index), index, `Current heading ${phase}`);
+        const rect = row.getBoundingClientRect();
+        const port = scroller.getBoundingClientRect();
+        assert.ok(rect.height > 50, "Real wrapping");
+        assert.ok(
+          rect.top >= port.top - 1 && rect.top < port.bottom,
+          `Heading at ${rect.top - port.top} ${phase}`,
+        );
+        return rect.top - port.top;
+      };
+      const firstOffset = inspect("at publication");
+      scroller.dispatchEvent(new Event("scroll"));
+      assert.equal(inspect("during early scroll"), firstOffset);
+      for (let frame = 1; frame <= 3; frame++) {
+        await new Promise(requestAnimationFrame);
+        assert.equal(inspect(`in frame ${frame}`), firstOffset);
+      }
+      previous = index;
+    }
+  });
+
   it("keeps every active ancestor's background behind the entire windowed branch", async (t) => {
     const outline = headers(0, true, "Node", 70);
     outline[0].children[0].children.push({
@@ -156,6 +406,52 @@ describe("adapter outline initialization", () => {
     assert.deepEqual(rows.map(row), mounted);
     assert.deepEqual(layout(), initial);
     assert.equal(block(5).classList.contains("current"), true);
+  });
+
+  it("rebinds the collapse icon and indentation without replacing a selected row", async (t) => {
+    const outline = headers(-1, true, "Node", 100);
+    const source = attach(t, outline);
+    await settle();
+    tree.selectAdjacentHeader(1);
+    const block = scroller.querySelector(".navigation-block.selected");
+    const branch = block.closest(".navigation-tree");
+    const icon = block.querySelector(".navigation-state-icon");
+    icon.click();
+    assert.equal(branch.getAttribute("aria-expanded"), "false");
+    assert.ok(icon.classList.contains("icon-chevron-right"));
+    assert.equal(tree.headerWindow.viewport.items.length, 298);
+    source.publish([outline[1], outline[0], ...outline.slice(2)], { instant: null });
+    await settle();
+    assert.ok(scroller.querySelector(".selected") === block, "Selected row survives a reorder");
+    assert.equal(block.dataset.index, "3");
+    assert.equal(branch.getAttribute("aria-expanded"), "false");
+    assert.ok(icon.classList.contains("icon-chevron-right"));
+    icon.click();
+    assert.equal(branch.getAttribute("aria-expanded"), "true");
+    assert.ok(icon.classList.contains("icon-chevron-down"));
+    assert.equal(tree.headerWindow.viewport.items.length, 300);
+    const moved = { ...outline[1], children: [{ ...outline[0], children: [] }] };
+    source.publish([moved, ...outline.slice(2)], { instant: null });
+    await settle();
+    assert.ok(scroller.querySelector(".selected") === block, "Selected row survives reparenting");
+    assert.equal(branch.getAttribute("aria-level"), "2");
+    assert.equal(branch.hasAttribute("aria-expanded"), false);
+    assert.ok(icon.classList.contains("icon-one-dot"));
+  });
+
+  it("keeps the previous paint if a new document starts loading before the search frame", async (t) => {
+    attach(t, headers(5));
+    await settle();
+    const first = scroller.querySelector(".navigation-block.current");
+    tree.refs.searchEditor.setText("Replacement");
+    const next = attach(t, [], { loading: true });
+    await new Promise(requestAnimationFrame);
+    assert.ok(first === scroller.querySelector(".current"), "No intermediate empty search result");
+    assert.ok(first.closest("[inert]"));
+    next.publish(headers(2, false, "Replacement"), { loading: false });
+    await settle();
+    assert.equal(scroller.querySelector(".current .character-match")?.textContent, "Replacement");
+    assert.equal(scroller.querySelector("[inert], .dock-loading, .panel-empty-state"), null);
   });
 
   it("shades remounted descendants when the ancestor is outside the scroll window", async (t) => {
@@ -331,6 +627,38 @@ describe("adapter outline initialization", () => {
     });
     assert.ok(animate.mock.callCount() > 0);
   });
+
+  for (const count of [12, 300]) {
+    it(`switches auto-expanded branches in one frame with ${count} groups`, async (t) => {
+      tree.visibility = 2;
+      const source = attach(t, headers(0, true, "Node", count));
+      await settle();
+      const current = () => scroller.querySelector(".current .navigation-text")?.textContent;
+      assert.equal(current(), "Node 0 leaf");
+      for (const [from, to] of [
+        [0, 3],
+        [3, 0],
+      ]) {
+        source.publish(null, {
+          instant: true,
+          stateChanges: [
+            { path: [from], stackCount: 0 },
+            { path: [from, 0], stackCount: 0 },
+            { path: [from, 0, 0], stackCount: 0, currentCount: 0 },
+            { path: [to], stackCount: 1 },
+            { path: [to, 0], stackCount: 1 },
+            { path: [to, 0, 0], stackCount: 1, currentCount: 1 },
+          ],
+        });
+        for (let frame = 0; frame < 3; frame++) {
+          await new Promise(requestAnimationFrame);
+          assert.equal(current(), `Node ${to} leaf`, `frame ${frame}`);
+          assert.equal(scroller.querySelectorAll(".current").length, 1);
+          assert.equal(scroller.textContent.includes(`Node ${from} child`), false);
+        }
+      }
+    });
+  }
 
   it("reveals a deep current descendant after automatic expansion without animating the first outline", async (t) => {
     tree.visibility = 2;

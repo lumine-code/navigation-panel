@@ -247,6 +247,74 @@ describe("cached text editor navigation across tabs", () => {
     }
   });
 
+  it("keeps measured rows through a redraw and a hidden switch between shared splits", async () => {
+    lumine.workspace.getElement().style.cssText = "width:1100px;height:560px";
+    lumine.config.set("navigation-panel.panel.traceVisible", false);
+    tree.textWrap = true;
+    const port = tree.refs.navigationScroller;
+    port.style.cssText = "position:relative;width:180px;height:220px;flex:none;overflow:auto";
+    const target = 300;
+    const lines = Array.from(
+      { length: 512 },
+      (_, index) => `//$// Section ${index}${" long title".repeat(4 + (index % 3))}`,
+    );
+    await setSource(second, lines.join("\n"), target);
+    await waitForFrames(() => tree.headerWindow?.viewport.items.length === lines.length, {
+      description: "windowed outline of the shared document",
+    });
+    const pane = lumine.workspace.paneForItem(second);
+    const copied = await lumine.workspace.copyPaneItem(second, {
+      sourcePane: pane,
+      splitDirection: "right",
+    });
+    const split = copied.pane.getActiveItem();
+    try {
+      split.setCursorBufferPosition([target, 0], { autoscroll: false });
+      await waitForFrames(
+        () => main.editor === split && !tree.initializing && !tree.scrollFrame.pending,
+        {
+          description: "active copy of the shared buffer",
+        },
+      );
+      const { viewport } = tree.headerWindow;
+      assert.ok(port.clientHeight >= 200 && port.clientWidth > 100, "Sized outline viewport");
+      const row = viewport.reveal(target);
+      port.scrollTop = row.offsetTop - 65;
+      await waitForFrames(() => viewport.geometry.size(target) > viewport.estimate, {
+        description: "wrapped current heading measured",
+      });
+      const geometry = viewport.geometry;
+      const offset = () => row.getBoundingClientRect().top - port.getBoundingClientRect().top;
+      const initial = offset();
+      assert.ok(
+        port.scrollTop > 1000 && initial > 35 && initial < 170,
+        "Current row inside the scroll window",
+      );
+      const dock = lumine.workspace.paneContainerForItem(tree);
+      for (const [next, hidden] of [
+        [pane, false],
+        [copied.pane, true],
+      ]) {
+        if (hidden) dock.hide();
+        next.activate();
+        await waitForFrames(() => main.editor === next.getActiveItem() && !tree.initializing, {
+          description: "switched split with the same outline",
+        });
+        if (hidden) dock.show();
+        else await tree.update(main.headers, { instant: true });
+        for (let frame = 0; frame < 3; frame++) {
+          await new Promise(requestAnimationFrame);
+          assert.ok(tree.headerWindow.viewport.geometry === geometry, "Retain measured heights");
+          assert.ok(tree.headerWindow.viewport.elementAt(target) === row, "Retain current row");
+          assert.equal(offset(), initial, `Split transition, frame ${frame}`);
+        }
+        assert.ok(main.headers[target].editor === next.getActiveItem(), "Retarget navigation");
+      }
+    } finally {
+      split.destroy();
+    }
+  });
+
   it("rescans an inactive document after its source changes", async (t) => {
     await setSource(first, source("Edited A"), 1);
     const calls = work(t);
