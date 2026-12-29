@@ -40,4 +40,11 @@ describe("LaTeX heading text", () => {
       String.raw`\mathbf{τ} + σ_{max value}`,
     );
   });
+
+  it("normalizes deeply nested symbols without dropping protected groups", () => {
+    const nested = "{".repeat(16000) + "\\alpha" + "}".repeat(16000);
+    assert.equal(normalizeLatexText(nested), "α");
+    assert.equal(normalizeLatexText("\\mathbf" + nested), "\\mathbf{α}");
+    assert.equal(normalizeLatexText("x_  {a,b} + {α,β} + {β^{2}}"), "x_a,b + {α,β} + β^2");
+  });
 });
