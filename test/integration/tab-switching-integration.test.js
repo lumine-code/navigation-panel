@@ -161,6 +161,42 @@ describe("cached text editor navigation across tabs", () => {
     );
   });
 
+  it("publishes the latest model without patching or filtering a background tree", async (t) => {
+    const pane = lumine.workspace.paneForItem(tree);
+    const other = {
+      element: document.createElement("section"),
+      getTitle: () => "Other panel",
+      getAllowedLocations: () => ["left", "right"],
+      canCopy: () => false,
+    };
+    pane.activateItem(other);
+    const render = t.mock.method(tree, "render");
+    const filter = t.mock.method(tree, "filter");
+    const publications = [];
+    const observation = main.onDidUpdateHeaders((editor) => publications.push(editor));
+    try {
+      for (const editor of [first, second, first]) {
+        lumine.workspace.paneForItem(editor).activateItem(editor);
+        await waitForFrames(() => main.editor === editor && !tree.initializing);
+      }
+      assert.deepEqual(publications, [first, second, first]);
+      assert.equal(render.mock.callCount(), 0);
+      assert.equal(filter.mock.callCount(), 0);
+      assert.equal(main.headers[0].text, "A first");
+      pane.activateItem(tree);
+      await waitForFrames(() =>
+        tree.element
+          .querySelector(".navigation-block.current")
+          ?.textContent.includes("A first child"),
+      );
+      assert.equal(tree.rowsSuspended, false);
+      assert.equal(render.mock.callCount(), 1);
+      assert.equal(filter.mock.callCount(), 1);
+    } finally {
+      observation.dispose();
+    }
+  });
+
   it("keeps an already active observation when asked to subscribe to that item again", async (t) => {
     const calls = work(t);
     const observer = main.builtinEditorAdapter.activeObserver;

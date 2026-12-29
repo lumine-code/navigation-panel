@@ -6,6 +6,12 @@ describe("Navigation Panel command activity", () => {
   let tree, controller, headers, reveal;
 
   beforeEach(async (t) => {
+    const media = window.matchMedia.bind(window);
+    const motion = media("(prefers-reduced-motion: reduce)");
+    Object.defineProperty(motion, "matches", { value: false });
+    t.mock.method(window, "matchMedia", (query) =>
+      query === motion.media ? motion : media(query),
+    );
     const main = (await lumine.packages.activatePackage(path.join(__dirname, "../.."))).mainModule;
     tree = main.getNavigationTree();
     tree.element.style.cssText = "position:absolute;left:20px;top:20px;width:280px;height:240px";
@@ -67,14 +73,10 @@ describe("Navigation Panel command activity", () => {
     }
   });
 
-  it("stops a pending step when the next selected header is already visible", async (t) => {
+  it("stops a pending step when the next selected header is already visible", async () => {
     lumine.config.set("core.smoothScrolling", true);
     const blocks = selectVisibleLeaf();
     const scroller = tree.refs.navigationScroller;
-    const media = window.matchMedia.bind(window);
-    t.mock.method(window, "matchMedia", (query) =>
-      query === "(prefers-reduced-motion: reduce)" ? { matches: false } : media(query),
-    );
     lumine.commands.dispatch(scroller, "core:scroll-down");
     const finished = tree.scrollNavigation.finished;
     assert.equal(tree.scrollNavigation.active, true);
@@ -82,6 +84,18 @@ describe("Navigation Panel command activity", () => {
     assert.equal(tree.scrollNavigation.active, false);
     await finished;
     assert.equal(tree.getVisibleSelectedHeaderBlock(), blocks[2]);
+    assert.equal(scroller.scrollTop, 0);
+  });
+
+  it("retires a pending scroll step before changing source", async () => {
+    lumine.config.set("core.smoothScrolling", true);
+    const scroller = tree.refs.navigationScroller;
+    lumine.commands.dispatch(scroller, "core:scroll-down");
+    const finished = tree.scrollNavigation.finished;
+    assert.equal(tree.scrollNavigation.active, true);
+    tree.resetSource();
+    assert.equal(tree.scrollNavigation.active, false);
+    await finished;
     assert.equal(scroller.scrollTop, 0);
   });
 

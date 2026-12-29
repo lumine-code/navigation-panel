@@ -562,6 +562,61 @@ describe("navigation-panel", () => {
       assert.equal(observer.editor.bufferPositionForScreenPosition.mock.callCount(), 4);
     });
 
+    it("touches only nearby ordered ranges when the viewport moves or jumps", (t) => {
+      let reads = 0;
+      const headers = Array.from({ length: 5000 }, (_, row) => {
+        const item = header(row, row, 0);
+        Object.defineProperty(item.startPoint, "row", {
+          get() {
+            reads++;
+            return row;
+          },
+        });
+        return item;
+      });
+      const observer = buildObserver(t, { headers });
+      observer.markVisibleItems([10, 20]);
+      reads = 0;
+      for (const [first, last] of [
+        [11, 21],
+        [4210, 4220],
+        [0, 10],
+        [2, 4],
+        [0, 10],
+        [5000, 5010],
+      ]) {
+        const expected = headers.flatMap((item, index) => {
+          const visibility = Number(index >= first && index <= last);
+          return visibility === item.visibility ? [] : [{ path: [index], visibility }];
+        });
+        assert.equal(observer.markVisibleItems([first, last]), true);
+        assert.deepEqual(observer.pendingVisibilityChanges, expected);
+      }
+      assert.ok(reads < 500, `read ${reads} heading positions across six viewport changes`);
+    });
+
+    it("preserves nested overlapping and unordered heading ranges", (t) => {
+      const root = header(0, 99, 0);
+      root.children = [header(40, 50, 0), header(5, 15, 0)];
+      const observer = buildObserver(t, { headers: [root, header(100, 120, 0)] });
+      observer.markVisibleItems([10, 11]);
+      assert.deepEqual(observer.pendingVisibilityChanges, [
+        { path: [0], visibility: 1 },
+        { path: [0, 1], visibility: 1 },
+      ]);
+      observer.markVisibleItems([45, 50]);
+      assert.deepEqual(observer.pendingVisibilityChanges, [
+        { path: [0, 0], visibility: 1 },
+        { path: [0, 1], visibility: 0 },
+      ]);
+      observer.markVisibleItems([100, 101]);
+      assert.deepEqual(observer.pendingVisibilityChanges, [
+        { path: [0], visibility: 0 },
+        { path: [0, 0], visibility: 0 },
+        { path: [1], visibility: 1 },
+      ]);
+    });
+
     it("publishes only when the visible header set changes", (t) => {
       const first = header(0, 49, 1);
       const second = header(50, 99, 0);
