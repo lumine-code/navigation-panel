@@ -88,6 +88,118 @@ describe("cached text editor outline snapshots", () => {
     return { observer, lease };
   }
 
+  function trackStoppedChanges(t) {
+    const subscribe = t.mock.method(editor.getBuffer(), "onDidStopChanging");
+    const outline = adapter.outlines.forEditor(editor);
+    const [stopped] = subscribe.mock.calls[0].arguments;
+    const read = t.mock.fn((row) => [{ newRange: { start: { row }, end: { row } } }]);
+    const stop = (row) =>
+      stopped({
+        get changes() {
+          return read(row);
+        },
+      });
+    return { outline, stop, read };
+  }
+
+  it("only requests lazy edit ranges for a new scan with a traced viewport", async (t) => {
+    const { outline, stop, read } = trackStoppedChanges(t);
+    stop(1);
+    const external = outline.useAdapter(editor, {});
+    stop(1);
+    external.dispose();
+    assert.ok(!outline.task);
+
+    outline.setVisible(editor, true);
+    outline.invalidate();
+    stop(1);
+    await conditionPromise(() => !outline.task);
+    assert.equal(scan.mock.callCount(), 1);
+    await observe();
+    stop(1);
+    assert.equal(scan.mock.callCount(), 1);
+
+    tracing = false;
+    outline.invalidate();
+    stop(1);
+    await conditionPromise(() => !outline.task);
+    assert.equal(publish.mock.calls.at(-1).arguments[1].instant, null);
+    assert.equal(read.mock.callCount(), 0);
+
+    tracing = true;
+    for (const [row, instant] of [
+      [1, true],
+      [9, null],
+    ]) {
+      outline.invalidate();
+      stop(row);
+      stop(row);
+      await conditionPromise(() => !outline.task);
+      assert.equal(publish.mock.calls.at(-1).arguments[1].instant, instant);
+    }
+    grammar = { scopeName: "text.plain" };
+    stop(1);
+    assert.equal(publish.mock.calls.at(-1).arguments[0], null);
+    assert.deepEqual(globalThis.callArgs(read), [[1], [9]]);
+  });
+
+  it("drops queued reveal ranges when the document or viewport changes owner", async (t) => {
+    const { outline, stop } = trackStoppedChanges(t);
+    const { lease } = await observe();
+    outline.setVisible(editor, true);
+    outline.invalidate();
+    stop(9);
+    editor.getBuffer().insert([0, 0], "Changed ");
+    await conditionPromise(() => !outline.task);
+    const [latest, options] = publish.mock.calls.at(-1).arguments;
+    assert.equal(latest[0].text, "Changed Heading 0");
+    assert.equal(options.instant, true);
+
+    outline.invalidate();
+    stop(9);
+    lease.dispose();
+    await observe();
+    assert.equal(publish.mock.calls.at(-1).arguments[1].instant, true);
+  });
+
+  it("retires adapter markers while hidden or waiting for a scan without flashing on cache hits", async () => {
+    const outline = adapter.outlines.forEditor(editor);
+    const rows = [];
+    leases.push(
+      outline.observeMarkers(editor, (points) => rows.push(points.map((p) => p.startPoint.row))),
+    );
+    outline.setVisible(editor, true);
+    await conditionPromise(() => !outline.task);
+    function claim() {
+      const owner = outline.useAdapter(editor, {});
+      owner.update([{ startPoint: { row: 3, column: 0 }, revel: 1, children: [] }]);
+      assert.deepEqual(rows.at(-1), [3]);
+      assert.equal(markers.getLayer(editor, 1).getMarkerCount(), 1);
+      rows.length = 0;
+      return owner;
+    }
+
+    claim().dispose();
+    assert.deepEqual(rows, [[0, 6]]);
+    const hidden = claim();
+    outline.setVisible(editor, false);
+    hidden.dispose();
+    assert.deepEqual(rows, [[]]);
+    assert.equal(markers.getLayer(editor, 1), undefined);
+    outline.setVisible(editor, true);
+    assert.deepEqual(rows, [[], [0, 6]]);
+    assert.equal(scan.mock.callCount(), 1);
+
+    const pending = claim();
+    outline.invalidate();
+    pending.dispose();
+    assert.deepEqual(rows, [[]]);
+    assert.equal(markers.getLayer(editor, 1), undefined);
+    await conditionPromise(() => !outline.task);
+    assert.deepEqual(rows, [[], [0, 6]]);
+    assert.equal(markers.getLayer(editor, 1).getMarkerCount(), 2);
+  });
+
   it("replays an unchanged editor synchronously without scanning or repainting current markers", async () => {
     const initial = await observe();
     const first = publish.mock.calls.at(-1).arguments[0];
