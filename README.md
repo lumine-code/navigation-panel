@@ -36,7 +36,7 @@ Commands available in `lumine-workspace`:
 - `navigation-panel:previous-header`: navigate to previous visible header,
 - `navigation-panel:fold-toggle`: toggle fold of current section,
 - `navigation-panel:fold-section`: fold current section,
-- `navigation-panel:fold-section-at-N`: fold last section at level N,
+- `navigation-panel:fold-section-at-N`: fold the section containing the cursor at level N,
 - `navigation-panel:fold-as-table`: fold all sections as table of contents,
 - `navigation-panel:fold-all-infos`: fold all info sections,
 - `navigation-panel:fold-all-successes`: fold all success sections,
@@ -105,7 +105,9 @@ At context menu there are shortcuts to modify settings locally.
 
 ## Search bar
 
-Headers can be filtered. Fuzzy-finder is used and items are sorted by score.
+The search bar ranks headings by fuzzy match score and preserves document order for ties. Searches ignore diacritics and highlight the matching characters in the original title. Alt-click a result to jump to it and clear the search.
+
+Use the arrow keys to select a result. Press Escape to return to the same heading in the full outline, expanding its parent sections if necessary. Press Enter to open it. While a new search is running, the previous results stay visible and cannot be opened.
 
 ## Categories
 
@@ -123,13 +125,13 @@ You can test and analyze the regex patterns below on [regex101](https://regex101
 
 ## Supported scopes
 
-### ASCII
+### AsciiDoc
 
-Global regular expression is `^(=={0,5}|#\#{0,5})[ \t]+(.+?)(?:[ \t]+\1)?$`.
+The AsciiDoc scanner accepts a run of `=` or `#` followed by a space or tab and a title. The same delimiter can close the title.
 
 ### LaTeX
 
-Global regular expression is `([^%\n]*)%(\$+)([\*\+\-\!\_]?)%(.*)|^[^\%\n]*\\(part*?|chapter*?|section*?|subsection*?|subsubsection*?|paragraph*?|subparagraph*?)\*?(?:\[(.*)\])?{(.*)}`. The `\part{...}` is equal level 4, `\chapter{...}` is level 5 etc. The section commands can be changed in package settings.
+The scanner checks section commands before the first comment and also recognizes custom `%$...%` markers. Section commands start at level 4 for `\part{...}`, level 5 for `\chapter{...}` and level 6 for `\section{...}`. The command patterns can be changed in package settings.
 
 - e.g. `%$!% Countries` -> `1. Countries` with error category
 - e.g. `%$$% United Kingdom` -> `1.1. United Kingdom`
@@ -148,7 +150,9 @@ In case of `([^%\n]*)%(\$+)%(.*)`, the additional letter can be used to provide 
 
 ### BibTeX
 
-The BibTeX scanner uses a single-pass lexer and emits only citation entries with a non-empty key. It accepts braced and parenthesized entries (`@type{key, ...}` and `@type(key, ...)`), skips `@string`, `@preamble`, and `@comment`, and assigns citation entries level 4. Top-level `%$...%` markers remain available; marker-like text inside an entry or directive is ignored.
+The BibTeX scanner uses a single-pass lexer and emits only citation entries with a non-empty key. It accepts braced and parenthesized entries (`@type{key, ...}` and `@type(key, ...)`), skips `@string`, `@preamble`, and `@comment`, and assigns citation entries level 4. Top-level `%$...%` markers remain available. Marker-like text inside an entry or directive is ignored.
+
+An unterminated entry can make later entries ambiguous. The scanner limits recovery to a total of three document lengths of backtracking, so some later entries in severely malformed files may be omitted.
 
 - e.g. `%$% Bibliography about countries` -> `1. Bibliography about countries`
 - e.g. `%$$% United Kingdom` -> `1.1. United Kingdom`
@@ -279,7 +283,7 @@ As special case you can use `//?//` or `//?<category>//` which mean auto level b
 
 ### ReStructuredText
 
-Global regular expression is `^(.+)\n([!-/:-@[-[-~])\2+$`.
+The scanner accepts headings underlined with a repeated punctuation mark and supports both LF and CRLF line endings. Each new underline style defines the next section level.
 
 ### SOFiSTiK
 
@@ -422,5 +426,7 @@ The style can be adjusted according to user preferences in the `styles.css` file
 - [`navigation.adapter`](docs/navigation.adapter.md): consumed to let external packages provide navigation headers for any pane item type — see the Adapter API chapter.
 
 ## Contributing
+
+Run `lumine --test benchmark/outline-search.test.js` from this repository to measure the first search, refinements and repeated queries over 5,000 headings. The benchmark checks the highlighted text in the viewport and reports frame intervals separately. Compare the same title set, window focus and display cadence across runs.
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!
