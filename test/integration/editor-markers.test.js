@@ -184,6 +184,82 @@ describe("navigation-panel editor markers", () => {
     }
   });
 
+  it("keeps the shifted markers in both splits and adds only the new heading", (t) => {
+    setText(Array(200).fill(`${heading}\nbody`).join("\n"));
+    const sibling = editor.copy();
+    try {
+      markers.observeEditor(sibling);
+      const layer = markers.getLayer(editor, 1);
+      const before = layer.getMarkers();
+      const clear = t.mock.method(layer, "clear");
+      const mark = t.mock.method(layer, "markRange");
+      editor.getBuffer().insert([1, 0], "extra line\n");
+      const update = t.mock.fn();
+      const subscription = layer.onDidUpdate(update);
+      try {
+        refresh();
+        assert.equal(update.mock.callCount(), 0);
+        assert.equal(mark.mock.callCount(), 0);
+        editor.getBuffer().insert([0, 0], `${heading}\n`);
+        update.mock.resetCalls();
+        refresh();
+        assert.equal(update.mock.callCount(), 1);
+        assert.equal(mark.mock.callCount(), 1);
+        assert.equal(clear.mock.callCount(), 0);
+        assert.ok(
+          before.every((marker) => marker.isValid()),
+          "All previous headings stay marked",
+        );
+        expectVisible(before[0], 1);
+        expectVisible(before.at(-1), 400);
+        assert.equal(decorations(sibling).length, 201);
+      } finally {
+        subscription.dispose();
+      }
+    } finally {
+      sibling.destroy();
+    }
+  });
+
+  it("matches duplicate adapter positions once and checks both endpoints", () => {
+    const point = (column) => ({ row: 0, column });
+    const entry = (from, to) => ({ revel: 1, startPoint: point(from), endPoint: point(to) });
+    markers.refresh(editor, [entry(0, 4), entry(0, 4), entry(1, 5), entry(4, 9)]);
+    const before = layerMarkers(1);
+    markers.refresh(editor, [entry(4, 9), entry(0, 5), entry(0, 4), entry(4, 8)]);
+    assert.equal(before[2].isDestroyed(), true);
+    expectVisible(before[3], 0);
+    assert.equal(before.slice(0, 2).filter((marker) => marker.isValid()).length, 1);
+    assert.deepEqual(
+      layerMarkers(1)
+        .map((marker) => {
+          const { start, end } = marker.getRange();
+          return [start.column, end.column];
+        })
+        .sort(),
+      [
+        [0, 4],
+        [0, 5],
+        [4, 8],
+        [4, 9],
+      ],
+    );
+  });
+
+  it("replaces a fully invalidated range even when the new title has the same length", () => {
+    setText(`${heading}\nbody\n${heading}`);
+    const [first, second] = layerMarkers(1);
+    editor.getBuffer().setTextInRange(first.getRange(), "//$// Updated");
+    expectHidden(first);
+    refresh();
+    assert.equal(first.isDestroyed(), true);
+    expectVisible(second, 2);
+    expectVisible(
+      layerMarkers(1).find((marker) => marker !== second),
+      0,
+    );
+  });
+
   it("clears one hidden buffer or every buffer without detaching their editors", () => {
     const other = lumine.workspace.buildTextEditor();
     try {

@@ -118,6 +118,42 @@ describe("navigation-panel marker layer", () => {
       );
     });
 
+    it("reads unwrapped rows directly and remaps folds, wraps and stale positions", (t) => {
+      editor.setSoftWrapped(false);
+      editor.setText("abcdefghijklmnop\n".repeat(100));
+      assert.equal(editor.getScreenLineCount(), editor.getLineCount());
+      const layer = createLayer(t, editor, provider);
+      const headers = Array.from({ length: 100 }, (_, row) => ({
+        revel: 1,
+        startPoint: { row, column: 10 },
+      }));
+      layer.cache.set("data", headers);
+      const translate = t.mock.method(editor, "screenPositionForBufferPosition");
+      const rows = () => provider.getItems(layer).map((item) => item.row);
+      const expected = () =>
+        headers.map(({ startPoint }) => editor.screenPositionForBufferPosition(startPoint).row);
+      assert.deepEqual(
+        rows(),
+        headers.map(({ startPoint }) => startPoint.row),
+      );
+      assert.equal(translate.mock.callCount(), 0);
+
+      editor.foldBufferRange([
+        [2, 0],
+        [8, 0],
+      ]);
+      assert.deepEqual(rows(), expected());
+      editor.unfoldAll();
+      editor.displayLayer.reset({ softWrapColumn: 8 });
+      assert.deepEqual(rows(), expected());
+      assert.ok(editor.getScreenLineCount() > editor.getLineCount());
+      assert.deepEqual(rows(), expected());
+
+      editor.displayLayer.reset({ softWrapColumn: Infinity });
+      editor.setText("short");
+      assert.deepEqual(rows(), expected());
+    });
+
     it("returns no items without cached data", (t) => {
       const layer = createLayer(t, editor, provider);
       assert.deepEqual(provider.getItems(layer), []);
