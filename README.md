@@ -111,6 +111,8 @@ The search bar ranks headings by fuzzy match score and preserves document order 
 
 Use the arrow keys to select a result. Press Escape to return to the same heading in the full outline, expanding its parent sections if necessary. Press Enter to open it. While a new search is running, the previous results stay visible and cannot be opened.
 
+Renaming a heading while the filter is active updates its score and highlighting. The panel keeps your reading position when a match moves or disappears. If the selected result still matches, Enter follows it at its new position.
+
 ## Categories
 
 Headers can be marked with categories. The categories can be filtered in the bottom bar of the panel, the context menu of the panel, or using commands. The categories are predefined: info, success, warning, error. The meaning of the categories depends on the creativity of the user, so you can use them as you like.
