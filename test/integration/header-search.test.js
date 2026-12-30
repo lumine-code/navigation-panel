@@ -6,6 +6,61 @@ const highlight = (text, indexes) => ({ text, indexes });
 const headings = (titles) => titles.map((text, id) => ({ id, text, children: [] }));
 
 describe("prepared navigation searches", () => {
+  it("reranks just the edited title without changing its numbered siblings", () => {
+    const items = headings(Array.from({ length: 1100 }, (_, i) => `Section ${i} • Łódź Ægir`));
+    const search = new HeaderSearch(items, null, highlight, 1);
+    const check = (query, results, byItem) => {
+      const expected = lumine.tools.fuzzyMatcher
+        .setCandidates(
+          items.map((item) => item.text),
+          { ignoreDiacritics: true },
+        )
+        .match(query, { recordMatchIndexes: true })
+        .sort((a, b) => b.score - a.score || a.id - b.id);
+      assert.equal(results.length, expected.length, query);
+      assert.equal(byItem.size, expected.length);
+      for (let i = 0; i < expected.length; i++) {
+        const { id, score, matchIndexes } = expected[i];
+        const row = results[i];
+        assert.equal(row.index, id, query);
+        assert.equal(row.score, score, query);
+        assert.ok(byItem.get(items[id]) === row, "Keep result lookup in sync");
+        assert.deepEqual(row.renderMatch(row), { text: items[id].text, indexes: matchIndexes });
+      }
+    };
+    for (const query of ["sec", "20", "ae", "missing", "Łódź"]) {
+      const { results, byItem } = search.results(query);
+      const sibling = byItem.get(items[201]);
+      for (const text of [
+        "Missing 20",
+        "Section 020 Łódź",
+        "Ægir / Śection 20",
+        "Section 200 • Łódź Ægir",
+      ]) {
+        items[200].text = text;
+        search.rename(items[200], byItem);
+        check(query, results, byItem);
+        assert.ok(byItem.get(items[201]) === sibling, "Untouched result object");
+      }
+    }
+  });
+
+  it("invalidates both prepared matchers and the return cache when the title changes", () => {
+    const items = headings(Array.from({ length: 600 }, (_, i) => "Same title " + i));
+    const search = new HeaderSearch(items, null, highlight, 1);
+    search.results("5");
+    const { byItem } = search.results("same");
+    items[500].text = "Very long ".repeat(100) + "7654";
+    search.rename(items[500], byItem);
+    assert.ok(search.pages.every((page) => page.units <= 8192));
+    assert.equal(search.results("500").results.length, 0);
+    assert.equal(search.results("7654").results[0].id, 500);
+    assert.equal(search.results("same").results.length, 599);
+    const other = new HeaderSearch(headings(["Other"]), search, highlight, 2);
+    const back = new HeaderSearch(items, other, highlight, 3);
+    assert.equal(back.results("7654").results[0].id, 500);
+  });
+
   it("preserves scores, source order and original offsets across numbered runs and refinements", () => {
     const titles = Array.from(
       { length: 720 },
