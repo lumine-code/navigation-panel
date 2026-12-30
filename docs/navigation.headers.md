@@ -89,6 +89,8 @@ Built-in scans may return a bounded outline. Header arrays and `getFlattenHeader
 
 `startPoint` and `endPoint` carry buffer positions for text-editor headers. Adapter headers may omit positions, and any supplied positions belong to the pane item's own document. Check both the pane item and the point before treating it as a text-editor position.
 
+While the panel is visible, a built-in scanner can publish small heading edits before `onDidStopChanging`. Several keystrokes can share one update. An incomplete delimiter, an empty title or a temporary loss of a filter match can leave the previous result visible until typing stops. A live update needs no second notification at that point.
+
 Structural updates replace the list. A surviving heading can keep its object and ID when it moves to another line or parent. Read the current title, position, level, children and cursor state in the update callback. A body edit that changes none of them needs no notification. To compare revisions, save the values you need before the next update.
 
 ## Teardown
