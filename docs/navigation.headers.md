@@ -89,7 +89,7 @@ Built-in scans may return a bounded outline. Header arrays and `getFlattenHeader
 
 `startPoint` and `endPoint` carry buffer positions for text-editor headers. Adapter headers may omit positions, and any supplied positions belong to the pane item's own document. Check both the pane item and the point before treating it as a text-editor position.
 
-Structural updates replace the list. When the hierarchy stays the same, titles, positions and cursor state can change in place. Read the current values in the update callback. A body edit that changes none of them needs no notification. Do not use array identity alone to decide whether the reported outline changed.
+Structural updates replace the list. A surviving heading can keep its object and ID when it moves to another line or parent. Read the current title, position, level, children and cursor state in the update callback. A body edit that changes none of them needs no notification. To compare revisions, save the values you need before the next update.
 
 ## Teardown
 
