@@ -13,7 +13,9 @@ describe("header click at the bottom of an overflowing list", () => {
   let main, editor, tree, controller;
 
   beforeEach(async () => {
-    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
+    const workspace = lumine.workspace.getElement();
+    workspace.style.cssText = "width:1100px;height:520px";
+    globalThis.attachToDOM(workspace);
     main = (await lumine.packages.activatePackage(path.join(__dirname, "../.."))).mainModule;
     lumine.config.set("navigation-panel.panel.textWrap", false);
     const grammar = await lumine.packages.activatePackage("language-javascript");
@@ -61,13 +63,25 @@ describe("header click at the bottom of an overflowing list", () => {
     assert.equal(controller.publicGeometry?.canScrollHorizontally, true);
     assert.equal(controller.publicGeometry?.canScrollVertically, true);
     assert.ok(controller.publicGeometry?.scrollEndInset > 0);
+    assert.ok(controller.horizontal.element.getBoundingClientRect().height > 0, "Visible rail");
+    await editor.whenGrammarSettled();
+    main.builtinEditorAdapter.refreshVisible();
+    await waitForHeader(() => !tree.scrollFrame.pending && !tree.dockReveal);
     scroller.scrollTop = scroller.scrollHeight;
     scroller.scrollLeft = 60;
     for (let frame = 0; frame < 4; frame++) await nextFrame();
     const endOffset = scroller.scrollTop;
     const horizontalOffset = scroller.scrollLeft;
     const lastHeader = tree.element.querySelectorAll(".navigation-text")[79];
+    assert.ok(
+      lastHeader.getBoundingClientRect().bottom <=
+        controller.horizontal.element.getBoundingClientRect().top + 0.5,
+      "Last header above the rail before clicking",
+    );
+    tree.animateScrollTo(0);
+    assert.ok(tree.scrollFrame.pending, "An earlier follow can still be queued");
     lastHeader.click();
+    assert.ok(!tree.scrollFrame.pending, "Click takes ownership immediately");
 
     for (let frame = 0; frame < 16; frame++) {
       await nextFrame();
