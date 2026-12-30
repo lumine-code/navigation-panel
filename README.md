@@ -93,6 +93,8 @@ For each header, the package can create a marker to highlight the corresponding 
 
 Visible editors keep their line highlights, scrollbar markers and minimap markers up to date when the buffer changes, including when the editor reloads a file saved by another program. Split views of the same file share one scan. Hidden tabs catch up when shown. The navigation tree follows the active document.
 
+For small edits between headings, the panel checks the affected lines before and after the edit. If neither span can change the outline, it keeps the existing headings and adjusts positions below inserted or removed lines. Changes that could affect a section, a code fence or another scanner rule trigger a fresh scan.
+
 ## Panel interactions
 
 A panel has few handy commands. There are mouse interactions:
