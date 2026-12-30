@@ -140,17 +140,19 @@ describe("navigation markers in visible editors", () => {
     assert.equal(scans.mock.callCount(), 1);
   });
 
-  it("shares one scan and one set of line markers across copies of a buffer", async (t) => {
+  it("shares one local scan and one set of line markers across copies of a buffer", async (t) => {
     await openFirst();
     const left = attachOverview(t, first);
     const scans = trackScans(t);
+    const { ScannerAbstract } = require("../../lib/scanner-abstract");
+    const local = t.mock.method(ScannerAbstract.prototype, "scanEditedRows");
     const { pane } = await lumine.workspace.copyPaneItem(first, {
       sourcePane: lumine.workspace.paneForItem(first),
       splitDirection: "right",
     });
     second = pane.getActiveItem();
     await waitForOutline(second, "First");
-    assert.equal(second.getBuffer(), first.getBuffer());
+    assert.ok(second.getBuffer() === first.getBuffer(), "The copies share one buffer");
     const right = attachOverview(t, second);
     assert.deepEqual(right.rows(), [0, 2]);
     assert.equal(scans.mock.callCount(), 0);
@@ -158,7 +160,8 @@ describe("navigation markers in visible editors", () => {
     await changeFirst(() => first.setText(edited));
     await waitForOutline(second, "Second");
     await Promise.all([left.waitForRows([2, 4]), right.waitForRows([2, 4])]);
-    assert.equal(scans.mock.callCount(), 1);
+    assert.equal(scans.mock.callCount(), 0);
+    assert.equal(local.mock.callCount(), 1);
     assert.deepEqual(lineRows(first), [2, 4]);
     assert.deepEqual(lineRows(second), [2, 4]);
     assert.deepEqual(left.rows(), [2, 4]);

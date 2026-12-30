@@ -177,12 +177,12 @@ describe("single heading edits", () => {
     assert.equal(layer.getMarkers()[0].getStartPosition().row, 1);
   });
 
-  it("rescans structural changes and a queued edit superseded by another row", async (t) => {
+  it("rescans a category change and a queued edit superseded by another row", async (t) => {
     await start(t, "source.js", "//$// Parent\n//$$// Child\nbody");
     replace(1, "//$$!// Error");
     await compare(1);
     replace(1, "//$!// Top");
-    await compare(1);
+    await compare(0);
     replace(1, "//$!// Queued");
     outline.request();
     replace(2, "//$// Another");
