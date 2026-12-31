@@ -76,9 +76,11 @@ describe("live edits in the visible outline", () => {
     assert.ok(main.markers.getLayer(editor, 2).findMarkers({ startRow: 2 }).length);
     assert.ok(port.textContent.includes("Target"));
     await filter();
+    const score = t.mock.method(lumine.tools.fuzzyMatcher, "score");
     for (const char of " abc") buffer.insert([2, Infinity], char);
     await live();
     assert.equal(port.querySelector(".navigation-text").textContent, "Target abc");
+    assert.equal(score.mock.callCount(), 1, "Score the preview and publication only once");
     buffer.insert([2, 0], "//$// Added\n");
     await live();
     assert.equal(port.querySelector(".badge").textContent, "4");

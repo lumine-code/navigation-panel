@@ -431,6 +431,8 @@ The style can be adjusted according to user preferences in the `styles.css` file
 
 ## Contributing
 
+See [Updating the navigation panel](docs/architecture.md) for the ownership of scans, search results and row updates.
+
 Run `lumine --test benchmark/outline-search.test.js` from this repository to measure the first search, refinements and repeated queries over 5,000 headings. The benchmark checks the highlighted text in the viewport and reports frame intervals separately. Compare the same title set, window focus and display cadence across runs.
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!

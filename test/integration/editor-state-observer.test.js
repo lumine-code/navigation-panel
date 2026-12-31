@@ -89,7 +89,8 @@ describe("text editor outline state publications", () => {
     assert.deepEqual(counts(), [1, 2, 1, 2]);
   });
 
-  it("publishes only affected cursor entries and reuses the structural path index", async () => {
+  it("publishes only affected cursor entries and reuses the structural path index", async (t) => {
+    const drain = t.mock.method(observer, "takeCursorChanges");
     const tree = observer.headers;
     const paths = observer.headerPaths;
     editor.setCursorBufferPosition([2, 0], { autoscroll: false });
@@ -106,8 +107,13 @@ describe("text editor outline state publications", () => {
         },
       ],
     ]);
-    assert.equal(observer.headers, tree);
-    assert.equal(observer.headerPaths, paths);
+    assert.equal(drain.mock.callCount(), 1);
+    assert.ok(
+      publish.mock.calls[0].arguments[1].stateChanges === drain.mock.calls[0].result,
+      "Reuse the cursor patch",
+    );
+    assert.ok(observer.headers === tree, "Keep the heading tree");
+    assert.ok(observer.headerPaths === paths, "Keep the path index");
     assert.equal(scan.mock.callCount(), 0);
     assert.equal(markers.refresh.mock.callCount(), 0);
     assert.equal(viewport.mock.callCount(), 0);

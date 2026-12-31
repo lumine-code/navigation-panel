@@ -70,6 +70,44 @@ describe("renaming filtered headings", () => {
     };
   }
 
+  for (const count of [80, 500]) {
+    it(`keeps the first wrapped row through a reorder, removal and resize with ${count} headers`, async () => {
+      await prepare(count);
+      // The panel must publish the right offset before browser anchoring or a scroll callback.
+      port.style.overflowAnchor = "none";
+      const index = 40;
+      const element = (i) =>
+        tree.headerWindow
+          ? tree.headerWindow.viewport.reveal(i)
+          : tree.getSelectableHeaderBlocks()[i].closest(".navigation-tree");
+      const row = element(index);
+      port.scrollTop += row.getBoundingClientRect().top - port.getBoundingClientRect().top + 4;
+      await frame();
+      await frame();
+      const offset = () => row.getBoundingClientRect().top - port.getBoundingClientRect().top;
+      const initial = offset();
+      assert.ok(Math.abs(initial + 4) <= 1, "Top of the wrapped row is clipped");
+      for (const text of [
+        title(39) + " extra",
+        "Other",
+        title(39),
+        "Section 0039" + " i      ".repeat(7),
+      ]) {
+        rename(39, text);
+        for (let step = 0; step < 3; step++) {
+          assert.ok(row.isConnected, "Keep the original row mounted");
+          assert.ok(
+            Math.abs(offset() - initial) <= 1,
+            `Row moved by ${offset() - initial} px at step ${step}`,
+          );
+          assert.ok(!tree.rowsSuspended);
+          if (!step) port.dispatchEvent(new Event("scroll"));
+          await frame();
+        }
+      }
+    });
+  }
+
   it("preserves the first wrapped row while an offscreen match moves, disappears and returns", async (t) => {
     await prepare(5000);
     const check = await scrollTo(2400);

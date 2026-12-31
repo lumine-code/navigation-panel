@@ -143,6 +143,30 @@ describe("keyboard selection across navigation filters", () => {
     });
   }
 
+  for (const count of [40, 500]) {
+    it(`keeps a manually folded branch after a matching filter is cleared with ${count} rows`, async () => {
+      const rows = outline(count);
+      rows[0].children = [item("child", "Nested")];
+      await tree.update(rows, { instant: true });
+      const toggle = port.querySelector(".navigation-state-icon");
+      toggle.click();
+      await lumine.views.getNextUpdatePromise();
+      assert.ok(!port.textContent.includes("Nested"));
+      input.setText("section");
+      await waitForFrames(() => tree.searches?.length === count && !tree.rowsSuspended, {
+        description: "all parent headings",
+      });
+      input.setText("");
+      await waitForFrames(() => !tree.searches && !tree.rowsSuspended, {
+        description: "manual hierarchy restored",
+      });
+      assert.ok(!port.textContent.includes("Nested"), "Keep the branch folded");
+      assert.ok(
+        port.querySelector(".navigation-state-icon").classList.contains("icon-chevron-right"),
+      );
+    });
+  }
+
   it("lets a wheel gesture cancel the pending reveal while retaining the keyboard selection", async () => {
     const rows = outline(500);
     rows[0].currentCount = 0;
