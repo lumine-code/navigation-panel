@@ -475,6 +475,63 @@ describe("adapter outline initialization", () => {
     assert.ok(viewport.mounted.size < 100);
   });
 
+  for (const height of [22, 44]) {
+    it(
+      "keeps a distant outline's first published position after measuring " + height + "px headers",
+      async (t) => {
+        const inline = document.createElement("style");
+        inline.textContent =
+          ".navigation-panel .navigation-list .navigation-tree[role=treeitem]{height:" +
+          height +
+          "px;min-height:" +
+          height +
+          "px;box-sizing:border-box;}";
+        document.head.appendChild(inline);
+        t.after(() => inline.remove());
+        scroller.style.height = "360px";
+        tree.element.style.height = "440px";
+        const snapshots = [];
+        const read = () => {
+          const block = scroller.querySelector(".navigation-block.current");
+          return (
+            block && {
+              label: block.textContent.trim(),
+              top: block.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+              height: block.closest('[role="treeitem"]').getBoundingClientRect().height,
+            }
+          );
+        };
+        const finish = tree.finishView;
+        t.mock.method(tree, "finishView", function (...args) {
+          const value = finish.apply(this, args);
+          const result = read();
+          if (result) snapshots.push(result);
+          return value;
+        });
+        for (const [section, row] of [
+          ["First", 220],
+          ["Second", 620],
+        ]) {
+          attach(t, headers(row, false, section, 1000));
+          await settle();
+          await new Promise(requestAnimationFrame);
+          const label = section + " " + row;
+          const first = snapshots.find((s) => s.label === label);
+          assert.ok(first, label + " was not in the published viewport");
+          assert.ok(scroller.clientHeight > 0);
+          assert.equal(first.height, height);
+          const last = read();
+          assert.equal(last?.label, label);
+          assert.ok(
+            Math.abs(last.top - first.top) <= 1,
+            label + " moved from " + first.top + " to " + last.top,
+          );
+          assert.ok(last.top >= 0 && last.top <= scroller.clientHeight);
+        }
+      },
+    );
+  }
+
   it("mounts a replacement outline at its current symbol without rendering the old location", async (t) => {
     attach(t, headers(30, false, "First", 1200));
     await settle();
